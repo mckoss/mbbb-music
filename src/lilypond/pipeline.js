@@ -29,8 +29,71 @@ export function toolPaths(env = process.env) {
     musicxml2ly: env.MUSICXML2LY_BIN || 'musicxml2ly',
     fluidsynth: env.FLUIDSYNTH_BIN || 'fluidsynth',
     lame: env.LAME_BIN || 'lame',
-    soundfont: env.SOUNDFONT_PATH || '/usr/share/sounds/sf2/FluidR3_GM.sf2',
+    soundfont: env.SOUNDFONT_PATH || MUSESCORE_GENERAL,
   };
+}
+
+/** The sampled General MIDI sound set the band MP3 plays (Debian `musescore-general-soundfont`, MIT). */
+export const MUSESCORE_GENERAL = '/usr/share/sounds/sf3/MuseScore_General_Full.sf3';
+/** Fallback when it is missing (Debian `fluid-soundfont-gm`). */
+export const FLUIDR3 = '/usr/share/sounds/sf2/FluidR3_GM.sf2';
+
+/** The first sound set that exists: the configured one, else MuseScore_General, else FluidR3. */
+export async function pickSoundfont(configured) {
+  for (const path of [configured, MUSESCORE_GENERAL, FLUIDR3]) if (path && (await exists(path))) return path;
+  return configured;
+}
+
+/**
+ * fluidsynth arguments for the band MP3's WAV: no chorus (it smears brass),
+ * a medium hall reverb, and headroom (-g 0.5) so loud tutti passages don't
+ * clip before the MP3 is peak-normalised.
+ */
+export function fluidsynthArgs(soundfont, midiPath, wavPath) {
+  return [
+    '-ni', '-q', '-g', '0.5', '-r', '44100', '-F', wavPath,
+    '-C', '0', '-R', '1',
+    '-o', 'synth.reverb.room-size=0.55', '-o', 'synth.reverb.damp=0.35',
+    '-o', 'synth.reverb.width=0.8', '-o', 'synth.reverb.level=0.35',
+    '-o', 'synth.polyphony=512',
+    soundfont, midiPath,
+  ];
+}
+
+/**
+ * Peak of a 16-bit PCM WAV, 0..1 (0 when the file isn't one, so callers
+ * leave the level alone).
+ *
+ * @param {Buffer} wav
+ */
+export function wavPeak(wav) {
+  if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') return 0;
+  let off = 12;
+  let bits = 0;
+  while (off + 8 <= wav.length) {
+    const id = wav.toString('ascii', off, off + 4);
+    const size = wav.readUInt32LE(off + 4);
+    const body = off + 8;
+    if (id === 'fmt ') bits = wav.readUInt16LE(body + 14);
+    if (id === 'data') {
+      if (bits !== 16) return 0;
+      let peak = 0;
+      const end = Math.min(body + size, wav.length - 1);
+      for (let i = body; i < end; i += 2) {
+        const v = Math.abs(wav.readInt16LE(i));
+        if (v > peak) peak = v;
+      }
+      return peak / 32768;
+    }
+    off = body + size + (size & 1);
+  }
+  return 0;
+}
+
+/** lame arguments: highest-quality VBR, scaled so the peak sits at -1 dBFS. */
+export function lameArgs(peak, wavPath, mp3Path) {
+  const scale = peak > 0 ? Math.min(0.891 / peak, 8) : 1;
+  return ['--quiet', '-V', '0', '-q', '0', '--scale', scale.toFixed(3), wavPath, mp3Path];
 }
 
 /** Local render timestamp `YYYY-MM-DD HH:MM`, the same stamp the MuseScore builder prints. */
@@ -310,8 +373,8 @@ export async function renderMusicXml(opts) {
     const wav = join(workDir, 'band.wav');
     const mp3 = join(outDir, `${songSlug}-band.mp3`);
     try {
-      await run(tools.fluidsynth, ['-ni', '-q', '-g', '0.6', '-r', '44100', '-F', wav, tools.soundfont, midiPath]);
-      await run(tools.lame, ['--quiet', '-b', '192', wav, mp3]);
+      await run(tools.fluidsynth, fluidsynthArgs(await pickSoundfont(tools.soundfont), midiPath, wav));
+      await run(tools.lame, lameArgs(wavPeak(await readFile(wav)), wav, mp3));
       outputs.push({ path: mp3, name: `${songSlug}-band.mp3`, kind: 'audio' });
     } catch (err) {
       warnings.push(`Audio failed: ${String(err.stderr || err.message).split('\n')[0]}`);

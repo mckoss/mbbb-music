@@ -12,6 +12,49 @@ import { detectInstrument, detectKey, detectPartNumbers, translatePartName } fro
 
 export const LILYPOND_VERSION = '2.24.3';
 
+/**
+ * The General MIDI sound (LilyPond's instrument name) and stereo position
+ * (-1 left … 1 right) of each instrument in the band MP3. musicxml2ly drops the
+ * MusicXML's MIDI program, and LilyPond plays a staff with no midiInstrument
+ * as piano, so every pitched staff gets one. General MIDI has no euphonium or
+ * alto horn: euphonium plays as trombone, alto horn and mellophone as French
+ * horn. The positions seat woodwinds left, trumpets and horns centre,
+ * low brass right; drums stay centred.
+ */
+export const MIDI_SOUND = {
+  flute: ['flute', -0.6],
+  clarinet: ['clarinet', -0.5],
+  'soprano-sax': ['soprano sax', -0.45],
+  'alto-sax': ['alto sax', -0.35],
+  'tenor-sax': ['tenor sax', -0.25],
+  'bari-sax': ['baritone sax', -0.15],
+  melodica: ['harmonica', -0.5],
+  trumpet: ['trumpet', -0.1],
+  'french-horn': ['french horn', 0.15],
+  mellophone: ['french horn', 0.15],
+  'alto-horn': ['french horn', 0.2],
+  trombone: ['trombone', 0.4],
+  euphonium: ['trombone', 0.4],
+  tuba: ['tuba', 0.1],
+};
+
+/**
+ * Set a pitched staff's MIDI sound and pan from its part name (unrecognised
+ * instruments keep LilyPond's default). Replaces any midiInstrument already set.
+ *
+ * @param {string} staffText  A `\new Staff … << … >>` expression.
+ * @param {string} partName
+ * @returns {string}
+ */
+export function setMidiSound(staffText, partName) {
+  const sound = MIDI_SOUND[detectInstrument(translatePartName(partName))?.slug ?? ''];
+  if (!sound) return staffText;
+  const [instrument, pan] = sound;
+  const set = `\\set Staff.midiInstrument = "${instrument}" \\set Staff.midiPanPosition = #${pan}`;
+  const t = staffText.replace(/\\set\s+Staff\.midiInstrument\s*=\s*"[^"]*"\s*(\\set\s+Staff\.midiPanPosition\s*=\s*#-?[\d.]+\s*)?/g, '');
+  return t.replace(/^(\\new\s+Staff\b(?:\s*=\s*"[^"]*")?(?:\s*\\with\s*\{[^}]*\})?\s*<<)/, `$1\n            ${set}`);
+}
+
 /** Print formats, mirroring the app's PrintFormat taxonomy (letter, lyre). */
 export const LY_FORMATS = {
   // Music stand: US Letter, ~1.75 mm staff space (the engraving standard). The
@@ -165,7 +208,7 @@ export function planSong(converted, parts, opts = {}) {
     // The MusicXML part name keeps accidentals ("Clarinet in Bb") that
     // musicxml2ly's staff label drops ("Clarinet in B"), so it wins.
     const name = part?.name || s.name || `Part ${i + 1}`;
-    let staff = drums ? drumStaff(s.text, { oneLine: part?.staffLines === 1 || s.kind === 'RhythmicStaff' }) : s.text;
+    let staff = drums ? drumStaff(s.text, { oneLine: part?.staffLines === 1 || s.kind === 'RhythmicStaff' }) : setMidiSound(s.text, name);
     staff = setInstrumentName(staff, name);
     fullMusic = fullMusic.replace(s.text, staff);
     let slug = partSlug(name, i);
@@ -197,7 +240,7 @@ export function planSong(converted, parts, opts = {}) {
       const n = (used.get(slug) ?? 0) + 1;
       used.set(slug, n);
       if (n > 1) slug = `${slug}-${n}`;
-      staff = setInstrumentName(staff.replace(/\\set\s+Staff\.midiInstrument\s*=\s*"[^"]*"/, `\\set Staff.midiInstrument = "${midi}"`), name);
+      staff = setInstrumentName(setMidiSound(staff, midi), name);
       derived.push({ name, slug, staff, drums: false, derivedFrom: plan.name, moved, outOfRange, ...extra(plan) });
     }
   };
