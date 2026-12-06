@@ -277,7 +277,7 @@ or half that with the Batch API.
    accuracy is still to be measured on real songs. *v1.75.0:* drafts engrave
    every part for side-by-side review against the band's PDFs. *v1.76.0:*
    whole-song draft/publish: "Publish to players" makes a reviewed draft replace
-   the band's PDFs (which stay selectable as "band original"); generated PDFs
+   the band's PDFs (which stay selectable as "original PDF"); generated PDFs
    print the LilyPond version and master source beside the render date. Still
    to do: drums from PDFs, splitting combined PDFs, and the private scores repo
    and commit lineage.

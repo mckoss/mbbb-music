@@ -91,11 +91,11 @@ function variantTag(part: CatalogPart): string {
 }
 
 /**
- * How a replaced part is marked in pickers: the band's own PDF is the "band
- * original"; an earlier app-built version is an "older version".
+ * How a replaced part is marked in pickers: the band's own Drive PDF is the
+ * "original PDF"; an earlier app-built version is an "older version".
  */
 export function olderTag(part: { generated?: boolean }): string {
-  return part.generated ? 'older version' : 'band original';
+  return part.generated ? 'older version' : 'original PDF';
 }
 
 /**

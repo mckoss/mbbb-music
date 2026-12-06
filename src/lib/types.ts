@@ -34,7 +34,7 @@ export interface CatalogPart {
   source: string | null; // canonical source label this copy came from
   generated?: boolean; // app-generated (MuseScore output) — masks manual copies
   modifiedTime?: string | null; // Drive last-modified ISO time
-  /** An older version a generated part replaced (a masked original), offered in pickers. */
+  /** An earlier part a generated part replaced (an original PDF or older app build), offered in pickers. */
   superseded?: boolean;
 }
 

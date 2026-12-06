@@ -206,7 +206,7 @@
     }
   });
   const describe = (p: VDoc) =>
-    `${ORIGIN_LABEL[p.origin]}${p.readingFor ? ` read for ${p.readingFor}` : ''} · ${p.format === 'lyre' ? 'Lyre' : 'Letter'}${p.partNumbers.length ? ` · part ${p.partNumbers.join(' & ')}` : ''}${p.current ? '' : ' (older version)'}`;
+    `${ORIGIN_LABEL[p.origin]}${p.readingFor ? ` read for ${p.readingFor}` : ''} · ${p.format === 'lyre' ? 'Lyre' : 'Letter'}${p.partNumbers.length ? ` · part ${p.partNumbers.join(' & ')}` : ''}${p.current ? '' : p.origin === 'original' ? ' (original PDF)' : ' (older version)'}`;
   const choices = $derived(instrument === SCORE ? data.scores : data.parts.filter((p) => p.instrumentSlug === instrument));
   // Three panes; an empty value hides a pane.
   let panes = $state<string[]>(['', '', '']);
@@ -258,7 +258,7 @@
         <p class="count">
           {#if data.build.published}
             <strong>Published to players</strong> {fmtDate(data.build.published.at)}{data.build.published.by ? ` by ${data.build.published.by}` : ''}:
-            its parts replace the band's PDFs, which players can still pick as “band original”.
+            its parts replace the band's PDFs, which players can still pick as “original PDF”.
           {:else}
             <strong>Not published:</strong> players still see only the band's PDFs. Review the parts below, then publish.
           {/if}
@@ -295,7 +295,7 @@
               type="button"
               class="ly-btn primary"
               disabled={busy}
-              title="Players get these parts in place of the band's PDFs (which stay selectable as band originals)"
+              title="Players get these parts in place of the band's PDFs (which stay selectable as original PDFs)"
               onclick={() => act({ action: 'publish', slug: data.slug, published: true })}>Publish to players</button
             >
           {/if}
@@ -324,7 +324,8 @@
     <h3>All versions</h3>
     <p class="hint muted">
       Every copy of each part, by where it came from. Players see the newest generated version by
-      default and can pick the others as "older version".
+      default and can pick the others: the band's Drive PDFs as "original PDF", earlier
+      app-built ones as "older version".
     </p>
     <div class="scroller">
       <table class="parts versions">
