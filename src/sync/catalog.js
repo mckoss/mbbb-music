@@ -443,6 +443,9 @@ function dedupeAudio(audio, pri) {
     // ahead of every manual take (which all remain reachable below it).
     const ms = (isMuseScoreAudio(a) ? 0 : 1) - (isMuseScoreAudio(b) ? 0 : 1);
     if (ms) return ms;
+    // Of the app's mixes, the LilyPond one (made from the current build) leads.
+    const lp = (a.lilypond ? 0 : 1) - (b.lilypond ? 0 : 1);
+    if (lp) return lp;
     // Full-band mix before isolated stems (the default recording, #4)...
     const iso = (isIsolatedAudio(a) ? 1 : 0) - (isIsolatedAudio(b) ? 1 : 0);
     if (iso) return iso;
@@ -1011,14 +1014,16 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
   // (same instrument). One the generated set lacks — e.g. an alto horn part
   // hand-transposed after the MuseScore build — stays playable; masking it would
   // leave that instrument with nothing to read.
-  // A superseding (LilyPond) build replaces every other generated output of the
-  // song — MuseScore-built parts, scores and band mix — before the manual-score
-  // masking below runs, so only one generated set is ever offered.
+  // A superseding (LilyPond) build replaces every other generated score output
+  // of the song — MuseScore-built parts and scores — before the manual-score
+  // masking below runs, so only one generated set of music is offered.
+  // Recordings are never replaced: players can always pick the band's own
+  // recordings, the MuseScore-built mix and the LilyPond mix.
   for (const song of bySong.values()) {
     const fromSuperseding = (a) => superseding.has(a.source);
-    const all = [...song.parts, ...song.hiddenParts, ...song.scores, ...song.audio];
+    const all = [...song.parts, ...song.hiddenParts, ...song.scores];
     if (!all.some((a) => a.generated && fromSuperseding(a))) continue;
-    for (const bucket of ['parts', 'hiddenParts', 'scores', 'audio']) {
+    for (const bucket of ['parts', 'hiddenParts', 'scores']) {
       const kept = [];
       for (const a of song[bucket]) {
         if (a.generated && !fromSuperseding(a)) {
