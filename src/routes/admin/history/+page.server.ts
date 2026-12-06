@@ -1,7 +1,7 @@
-// Admin-only Processing history: every LilyPond build (MuseScore conversions
-// and PDF drafts, with their AI spend) and every Drive sync, newest first, with
-// AI spend totals. Builds come from data/lilypond/history.json
-// (src/lib/server/build-history.ts), syncs from data/sync-history/.
+// Admin-only Processing history: every file-processing run, newest first —
+// copies from Google Drive (data/sync-history/, plus syncs a restart cut off),
+// LilyPond builds with the files each made and their AI spend, and Recover
+// Origins runs (data/lilypond/history.json, src/lib/server/build-history.ts).
 import { error } from '@sveltejs/kit';
 
 import { loadConfig } from '../../../sync/config.js';
@@ -9,48 +9,114 @@ import { historyDirFor, listSyncRuns } from '../../../sync/history.js';
 import { listUsers } from '$lib/server/users';
 import { listBuildHistory } from '$lib/server/build-history';
 import { summarizeAiSpend } from '$lib/ai-spend';
+import { buildWhat, filesSummary, syncChanges } from '$lib/history-rows';
 import { formatPacificDateTime } from '$lib/time';
+
+export interface HistoryRow {
+  key: string;
+  category: 'drive' | 'lilypond' | 'origins';
+  at: number;
+  when: string;
+  seconds: number | null;
+  by: string;
+  title: string;
+  what: string;
+  detail: string;
+  status: 'running' | 'done' | 'failed' | 'interrupted';
+  error: string | null;
+  href: string | null;
+  ai: { cost: number; calls: number; inputTokens: number; outputTokens: number } | null;
+  note: string | null;
+}
 
 export async function load({ locals }) {
   if (locals.user?.role !== 'admin') throw error(403, 'Admins only');
   const names = new Map(listUsers().map((u) => [u.email, u.name || u.email]));
   const who = (email: string | null | undefined) => (email ? (names.get(email) ?? email) : 'Unknown');
-  const builds = listBuildHistory();
-  const rows = [
-    ...builds.map((b) => {
-      const at = b.startedAt ?? b.queuedAt;
-      return {
-        type: 'build' as const,
-        id: b.id,
+  const when = (ms: number) => formatPacificDateTime(new Date(ms).toISOString());
+  const secs = (a: number | null, b: number | null) => (a != null && b != null ? Math.max(0, Math.round((b - a) / 1000)) : null);
+
+  const entries = listBuildHistory();
+  const rows: HistoryRow[] = [];
+  for (const e of entries) {
+    const at = e.startedAt ?? e.queuedAt;
+    if (e.kind === 'mscz' || e.kind === 'pdf') {
+      rows.push({
+        key: `b-${e.id}`,
+        category: 'lilypond',
         at,
-        when: formatPacificDateTime(new Date(at).toISOString()),
-        seconds: b.finishedAt && b.startedAt ? Math.round((b.finishedAt - b.startedAt) / 1000) : null,
-        by: who(b.requestedBy),
-        slug: b.slug,
-        title: b.title,
-        what: b.kind === 'mscz' ? 'LilyPond from MuseScore master' : b.ai ? 'Draft from PDFs, with AI' : 'Draft from PDFs',
-        status: b.status,
-        error: b.error,
-        outputs: b.outputs,
-        aiUsage: b.aiUsage,
-      };
-    }),
-    ...(await listSyncRuns(historyDirFor(loadConfig().dataDir))).map((r) => {
-      const at = Date.parse(r.startedAt);
-      const counts = (r.changeCounts ?? {}) as Record<string, number>;
-      return {
-        type: 'sync' as const,
-        id: r.id as string,
+        when: when(at),
+        seconds: secs(e.startedAt, e.finishedAt),
+        by: who(e.requestedBy),
+        title: e.title,
+        what: buildWhat(e.kind, e.ai),
+        detail: e.status === 'done' ? `Made ${e.files ? filesSummary(e.files) : `${e.outputs} files`}` : '',
+        status: e.status,
+        error: e.status === 'done' ? null : e.error,
+        href: `/admin/history/${encodeURIComponent(e.id)}`,
+        ai: e.aiUsage?.calls ? e.aiUsage : null,
+        note: e.fromBuildRecord ? 'From the song’s build record (made before this history began).' : null,
+      });
+    } else if (e.kind === 'origins') {
+      const s = e.summary ?? {};
+      rows.push({
+        key: `o-${e.id}`,
+        category: 'origins',
         at,
-        when: formatPacificDateTime(r.startedAt),
-        seconds: Math.max(0, Math.round((Date.parse(r.finishedAt) - at) / 1000)),
-        by: r.trigger?.by ? who(r.trigger.by) : r.trigger?.via === 'cli' ? 'Command line' : 'Unknown',
-        ok: Boolean(r.ok),
-        error: (r.error as string | null) ?? null,
-        changed: Object.values(counts).reduce((n, c) => n + (c ?? 0), 0),
-        seen: (r.summary?.seen as number | undefined) ?? null,
-      };
-    }),
-  ].sort((a, b) => b.at - a.at);
-  return { rows, aiSpend: summarizeAiSpend(builds) };
+        when: when(at),
+        seconds: secs(e.startedAt, e.finishedAt),
+        by: who(e.requestedBy),
+        title: 'Recover file origins',
+        what: 'Recorded where each stored file came from',
+        detail: e.summary ? `${s.written ?? 0} written, ${s.skipped ?? 0} already recorded · ${s.blobs ?? 0} files checked` : '',
+        status: e.status,
+        error: e.error,
+        href: null,
+        ai: null,
+        note: null,
+      });
+    } else if (e.kind === 'drive-sync' && !e.syncHistoryId) {
+      // A finished sync is listed from its own record below; this is one that
+      // failed before writing it, or that a restart cut off.
+      rows.push({
+        key: `d-${e.id}`,
+        category: 'drive',
+        at,
+        when: when(at),
+        seconds: secs(e.startedAt, e.finishedAt),
+        by: who(e.requestedBy),
+        title: 'Copy from Google Drive',
+        what: 'Copied new and changed files from the band’s Drive folders',
+        detail: '',
+        status: e.status,
+        error: e.error,
+        href: null,
+        ai: null,
+        note: null,
+      });
+    }
+  }
+  for (const r of await listSyncRuns(historyDirFor(loadConfig().dataDir))) {
+    const at = Date.parse(r.startedAt);
+    const seen = r.summary?.seen as number | undefined;
+    const failed = (r.failed?.length as number | undefined) ?? 0;
+    rows.push({
+      key: `s-${r.id}`,
+      category: 'drive',
+      at,
+      when: when(at),
+      seconds: secs(at, Date.parse(r.finishedAt)),
+      by: r.trigger?.by ? who(r.trigger.by) : r.trigger?.via === 'cli' ? 'Command line' : 'Unknown',
+      title: 'Copy from Google Drive',
+      what: 'Copied new and changed files from the band’s Drive folders',
+      detail: `${syncChanges((r.changeCounts ?? {}) as Record<string, number>)}${seen != null ? ` · ${seen.toLocaleString()} files checked` : ''}${failed ? ` · ${failed} download${failed === 1 ? '' : 's'} failed` : ''}`,
+      status: r.ok ? 'done' : 'failed',
+      error: (r.error as string | null) ?? null,
+      href: `/admin/sync-history/${r.id}`,
+      ai: null,
+      note: null,
+    });
+  }
+  rows.sort((a, b) => b.at - a.at);
+  return { rows, aiSpend: summarizeAiSpend(entries) };
 }

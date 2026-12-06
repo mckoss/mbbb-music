@@ -6,6 +6,7 @@
 import { loadConfig } from '../../sync/config.js';
 import { runSync } from '../../sync/sync.js';
 import { createGoogleDriveClient } from '../../sync/drive-client.js';
+import { trackRun } from './build-history.js';
 
 export interface SyncLine {
   t: number;
@@ -71,6 +72,9 @@ export function startSync(by: string | null = null): SyncState {
   if (state.running) return state;
   state = { running: true, startedAt: Date.now(), finishedAt: null, lines: [], summary: null, error: null, historyId: null };
   emit({ type: 'start' });
+  // Processing history: the sync's own record (data/sync-history/) is written
+  // when it ends; this entry also shows a sync a restart cut off.
+  const ended = trackRun('drive-sync', 'Copy from Google Drive', by);
 
   (async () => {
     try {
@@ -88,11 +92,13 @@ export function startSync(by: string | null = null): SyncState {
       state.summary = report.summary;
       state.historyId = report.historyId ?? null;
       emit({ type: 'done', summary: report.summary, historyId: state.historyId });
+      ended({ summary: report.summary, syncHistoryId: state.historyId });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       state.error = msg;
       addLine('error', msg);
       emit({ type: 'error', error: msg });
+      ended({ error: msg });
     } finally {
       state.running = false;
       state.finishedAt = Date.now();

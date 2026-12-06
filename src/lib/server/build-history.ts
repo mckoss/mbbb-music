@@ -1,5 +1,8 @@
-// Durable history of every LilyPond build (MuseScore conversions and PDF drafts,
-// with or without the AI pass), in the gitignored data/lilypond/history.json.
+// Durable history of the server's file-processing runs — every LilyPond build
+// (MuseScore conversions and PDF drafts, with or without the AI pass, with the
+// files each made), every Drive sync started from the web (its per-file record
+// lives in data/sync-history/; this entry catches a sync a restart cut off), and
+// every Recover Origins run — in the gitignored data/lilypond/history.json.
 // The build queue itself is in memory (src/lib/server/lilypond-runner.ts), so a
 // deploy or restart stops a running build; its entry is written when it starts
 // and updated after every AI call, so an interrupted build still shows what it
@@ -12,12 +15,27 @@ import { dirname, resolve } from 'node:path';
 
 import { loadConfig } from '../../sync/config.js';
 import type { AiUsage } from '$lib/ai-spend';
+import { readState } from './lilypond-store.js';
+
+/** One file a build made (stored in data/cas). */
+export interface HistoryFile {
+  sha256: string;
+  name: string;
+  kind: 'score' | 'part' | 'audio' | 'source';
+  format?: string;
+  part?: string;
+  size?: number;
+  /** A "read as" transposition (alto sax for trumpet), not a part. */
+  readingFor?: string;
+}
 
 export interface BuildHistoryEntry {
   id: string;
+  /** Song slug (builds); '' for library-wide runs. */
   slug: string;
   title: string;
-  kind: 'mscz' | 'pdf';
+  /** mscz / pdf: LilyPond builds; drive-sync: copy from Drive; origins: Recover Origins. */
+  kind: 'mscz' | 'pdf' | 'drive-sync' | 'origins';
   ai: boolean;
   requestedBy: string | null;
   queuedAt: number;
@@ -28,11 +46,19 @@ export interface BuildHistoryEntry {
   outputs: number;
   passed: boolean | null;
   aiUsage: AiUsage | null;
+  /** Files a build made. */
+  files?: HistoryFile[];
+  /** Counts for library-wide runs (sync summary, origins result). */
+  summary?: Record<string, number>;
+  /** The Drive sync's record in data/sync-history/, when it finished. */
+  syncHistoryId?: string | null;
+  /** Synthesized from data/lilypond/state.json for a build made before this history existed. */
+  fromBuildRecord?: boolean;
   /** The server process that ran it (to spot builds a restart cut off). */
   bootId: string;
 }
 
-const MAX_ENTRIES = 1000;
+const MAX_ENTRIES = 500;
 export const BOOT_ID = randomUUID();
 
 function historyPath(): string {
@@ -58,7 +84,7 @@ export function writeHistoryAt(path: string, entries: BuildHistoryEntry[]): void
 /** Entries newest first; a "running" entry from another process is "interrupted". */
 export function resolveStatuses(entries: BuildHistoryEntry[], bootId: string): BuildHistoryEntry[] {
   return [...entries]
-    .map((e) => (e.status === 'running' && e.bootId !== bootId ? { ...e, status: 'interrupted' as const, error: e.error ?? 'The server restarted (a deploy) while this build ran.' } : e))
+    .map((e) => (e.status === 'running' && e.bootId !== bootId ? { ...e, status: 'interrupted' as const, error: e.error ?? 'The server restarted (a deploy) while this ran.' } : e))
     .sort((a, b) => (b.startedAt ?? b.queuedAt) - (a.startedAt ?? a.queuedAt));
 }
 
@@ -79,6 +105,88 @@ export function saveBuildHistory(entry: Partial<BuildHistoryEntry> & { id: strin
   }
 }
 
+/** Every recorded run plus builds older than the history, newest first. */
 export function listBuildHistory(): BuildHistoryEntry[] {
-  return resolveStatuses(readHistoryAt(historyPath()), BOOT_ID);
+  const entries = readHistoryAt(historyPath());
+  return resolveStatuses([...entries, ...backfillFromBuilds(entries, readState().songs as Record<string, StoredBuild>)], BOOT_ID);
+}
+
+export function getHistoryEntry(id: string): BuildHistoryEntry | null {
+  return listBuildHistory().find((e) => e.id === id) ?? null;
+}
+
+/** A library-wide run (Drive sync, Recover Origins): record its start; call the result when it ends. */
+export function trackRun(kind: 'drive-sync' | 'origins', title: string, by: string | null) {
+  const id = randomUUID();
+  const startedAt = Date.now();
+  saveBuildHistory({
+    id, slug: '', title, kind, ai: false, requestedBy: by, queuedAt: startedAt, startedAt, finishedAt: null,
+    status: 'running', error: null, outputs: 0, passed: null, aiUsage: null,
+  });
+  return (end: { error?: string | null; summary?: Record<string, number>; syncHistoryId?: string | null }) =>
+    saveBuildHistory({
+      id,
+      finishedAt: Date.now(),
+      status: end.error ? 'failed' : 'done',
+      error: end.error ?? null,
+      ...(end.summary ? { summary: end.summary } : {}),
+      ...(end.syncHistoryId !== undefined ? { syncHistoryId: end.syncHistoryId } : {}),
+    });
+}
+
+/** A minimal shape of data/lilypond/state.json's per-song builds (see lilypond-store.ts). */
+interface StoredBuild {
+  title: string;
+  origin?: 'mscz' | 'omr';
+  builtAt: string;
+  builtBy: string | null;
+  outputs: { sha256: string; name: string; kind: HistoryFile['kind']; format?: string; part?: string; size?: number; transposition?: { to: string } }[];
+  report: { passed: boolean; ai?: AiUsage & { model?: string } };
+}
+
+export function filesOf(outputs: StoredBuild['outputs']): HistoryFile[] {
+  return outputs.map((o) => ({
+    sha256: o.sha256,
+    name: o.name,
+    kind: o.kind,
+    ...(o.format ? { format: o.format } : {}),
+    ...(o.part ? { part: o.part } : {}),
+    ...(o.size != null ? { size: o.size } : {}),
+    ...(o.transposition ? { readingFor: o.transposition.to } : {}),
+  }));
+}
+
+/**
+ * Builds recorded in state.json that the history doesn't cover (made before it
+ * existed), as history entries, so every song's current build is listed.
+ */
+export function backfillFromBuilds(entries: BuildHistoryEntry[], songs: Record<string, StoredBuild>): BuildHistoryEntry[] {
+  const out: BuildHistoryEntry[] = [];
+  for (const [slug, b] of Object.entries(songs)) {
+    const at = Date.parse(b.builtAt);
+    if (!Number.isFinite(at)) continue;
+    const covered = entries.some((e) => e.slug === slug && (e.finishedAt ?? e.startedAt ?? 0) >= at - 5 * 60 * 1000);
+    if (covered) continue;
+    const ai = b.report?.ai;
+    out.push({
+      id: `record-${slug}`,
+      slug,
+      title: b.title,
+      kind: b.origin === 'omr' ? 'pdf' : 'mscz',
+      ai: Boolean(ai),
+      requestedBy: b.builtBy,
+      queuedAt: at,
+      startedAt: null,
+      finishedAt: at,
+      status: 'done',
+      error: null,
+      outputs: b.outputs.length,
+      passed: b.report?.passed ?? null,
+      aiUsage: ai ? { calls: ai.calls, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, cost: ai.cost } : null,
+      files: filesOf(b.outputs),
+      fromBuildRecord: true,
+      bootId: '',
+    });
+  }
+  return out;
 }

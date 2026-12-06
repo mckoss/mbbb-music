@@ -56,3 +56,37 @@ test('summarizeAiSpend totals this month, last 30 days and all time', () => {
   assert.equal(fmtUsd(0.738), '$0.74');
   assert.equal(fmtUsd(-0.001), '$0.00');
 });
+
+test('builds older than the history are listed from their build record, once', async () => {
+  const { backfillFromBuilds, filesOf } = await import('../src/lib/server/build-history.ts');
+  const songs = {
+    tracksuit: {
+      title: 'Tracksuit', origin: 'omr', builtAt: '2026-12-06T14:00:00Z', builtBy: 'a@x',
+      outputs: [
+        { sha256: 's1', name: 'tracksuit-score-letter.pdf', kind: 'score', format: 'letter', part: 'Full score' },
+        { sha256: 's2', name: 'tracksuit-alto-sax-part1-for-trumpet-bflat-lyre.pdf', kind: 'part', format: 'lyre', part: 'Alto Sax 1', transposition: { to: 'trumpet' } },
+      ],
+      report: { passed: false, ai: { model: 'm', calls: 9, inputTokens: 1, outputTokens: 2, cost: 0.74 } },
+    },
+    covered: { title: 'Covered', builtAt: '2026-12-06T15:00:00Z', builtBy: null, outputs: [], report: { passed: true } },
+  };
+  const at = Date.parse('2026-12-06T15:00:30Z');
+  const list = backfillFromBuilds([entry({ id: 'x', slug: 'covered', finishedAt: at, status: 'done' })], songs);
+  assert.deepEqual(list.map((e) => e.slug), ['tracksuit']);
+  const [t] = list;
+  assert.equal(t.kind, 'pdf');
+  assert.equal(t.fromBuildRecord, true);
+  assert.equal(t.aiUsage.cost, 0.74);
+  assert.equal(t.files[1].readingFor, 'trumpet');
+  assert.deepEqual(filesOf([{ sha256: 'a', name: 'x.mp3', kind: 'audio' }]), [{ sha256: 'a', name: 'x.mp3', kind: 'audio' }]);
+});
+
+test('history rows describe each kind of run in words', async () => {
+  const { filesSummary, buildWhat, syncChanges } = await import('../src/lib/history-rows.ts');
+  assert.equal(filesSummary([{ kind: 'part', name: 'a.pdf' }, { kind: 'part', name: 'b.pdf' }, { kind: 'audio', name: 'c.mp3' }, { kind: 'source', name: 'd.ly' }]), '2 PDFs · 1 MP3 · 1 other file');
+  assert.equal(filesSummary([]), 'no files');
+  assert.match(buildWhat('mscz', false), /from the MuseScore master/);
+  assert.match(buildWhat('pdf', true), /OMR \+ AI/);
+  assert.equal(syncChanges({ added: 3, updated: 2, removed: 1 }), '3 new, 2 updated, 1 removed');
+  assert.equal(syncChanges({}), 'no changes');
+});

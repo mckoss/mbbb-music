@@ -3,14 +3,20 @@
 
   let { data } = $props();
 
-  let show = $state<'all' | 'build' | 'ai' | 'sync'>('all');
+  const FILTERS = [
+    ['all', 'Everything'],
+    ['drive', 'Drive copies'],
+    ['lilypond', 'LilyPond builds'],
+    ['ai', 'AI builds'],
+    ['origins', 'Origins'],
+  ] as const;
+  let show = $state<(typeof FILTERS)[number][0]>('all');
   const rows = $derived(
-    data.rows.filter((r) =>
-      show === 'all' ? true : show === 'ai' ? r.type === 'build' && Boolean(r.aiUsage?.calls) : r.type === show,
-    ),
+    data.rows.filter((r) => (show === 'all' ? true : show === 'ai' ? Boolean(r.ai) : r.category === show)),
   );
   const duration = (s: number | null) => (s == null ? '' : s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
   const STATUS: Record<string, string> = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted' };
+  const CATEGORY: Record<string, string> = { drive: 'Drive copy', lilypond: 'LilyPond', origins: 'Origins' };
 </script>
 
 <svelte:head><title>Processing History · MBBB Music</title></svelte:head>
@@ -20,9 +26,10 @@
     <p class="kicker">Admin</p>
     <h2>Processing history</h2>
     <p class="body">
-      Every file-processing run, newest first: LilyPond builds (from a MuseScore master, or a draft read from the band's
-      PDFs, with or without the AI correction pass) and Drive syncs. A build cut off by a deploy shows as
-      <em>Interrupted</em>, with whatever AI it had already spent.
+      Every file-processing run, newest first: copying files from Google Drive, engraving PDFs and audio with LilyPond
+      (from a MuseScore master, or a draft read from the band's PDFs, with or without the AI pass), and recovering file
+      origins. Open a run to see each file. A run cut off by a deploy shows as <em>Interrupted</em>, with whatever AI it
+      had already spent.
     </p>
   </header>
 
@@ -36,50 +43,38 @@
   </div>
   <p class="note muted">
     AI spend is the Claude API cost the app computed for each call (list prices); your Anthropic console bill is the
-    authority. Builds before this page existed are not listed.
+    authority. Builds interrupted before this history began are not counted.
   </p>
 
   <div class="filters" role="group" aria-label="Show">
-    {#each [['all', 'Everything'], ['build', 'Builds'], ['ai', 'AI builds'], ['sync', 'Drive syncs']] as [key, label] (key)}
-      <button type="button" class:on={show === key} aria-pressed={show === key} onclick={() => (show = key as typeof show)}>{label}</button>
+    {#each FILTERS as [key, label] (key)}
+      <button type="button" class:on={show === key} aria-pressed={show === key} onclick={() => (show = key)}>{label}</button>
     {/each}
   </div>
 
   {#if rows.length}
     <div class="panel">
       <ul class="runs">
-        {#each rows as r (r.type + r.id)}
+        {#each rows as r (r.key)}
           <li>
-            {#if r.type === 'build'}
-              <a class="run" href={`/library-status/generated-scores/${r.slug}?from=/admin/history`}>
-                <span class="when">
-                  <strong>{r.title}</strong>
-                  <span class="muted">{r.what} · {r.when} · {r.by}{#if r.seconds != null}{' · '}{duration(r.seconds)}{/if}</span>
-                  {#if r.error && r.status !== 'done'}<span class="err">{r.error}</span>{/if}
-                </span>
-                <span class="outcome">
-                  {#if r.aiUsage?.calls}
-                    <span class="chip ai" title="{r.aiUsage.calls} AI calls · {r.aiUsage.inputTokens.toLocaleString()} input / {r.aiUsage.outputTokens.toLocaleString()} output tokens"
-                      >AI {fmtUsd(r.aiUsage.cost)} · {r.aiUsage.calls} page{r.aiUsage.calls === 1 ? '' : 's'}</span
-                    >
-                  {/if}
-                  <span class="chip {r.status}">{STATUS[r.status] ?? r.status}</span>
-                  {#if r.status === 'done'}<span class="muted">{r.outputs} files</span>{/if}
-                </span>
-              </a>
-            {:else}
-              <a class="run" href={`/admin/sync-history/${r.id}`}>
-                <span class="when">
-                  <strong>Drive sync</strong>
-                  <span class="muted">{r.when} · {r.by} · {duration(r.seconds)}{#if r.seen != null}{' · '}{r.seen} files checked{/if}</span>
-                  {#if !r.ok && r.error}<span class="err">{r.error}</span>{/if}
-                </span>
-                <span class="outcome">
-                  <span class="chip {r.ok ? 'done' : 'failed'}">{r.ok ? 'Done' : 'Failed'}</span>
-                  <span class="muted">{r.changed ? `${r.changed} file${r.changed === 1 ? '' : 's'} changed` : 'No changes'}</span>
-                </span>
-              </a>
-            {/if}
+            <svelte:element this={r.href ? 'a' : 'div'} class="run" href={r.href ?? undefined}>
+              <span class="when">
+                <span class="cat {r.category}">{CATEGORY[r.category]}</span>
+                <strong>{r.title}</strong>
+                <span class="what">{r.what}{r.detail ? ` — ${r.detail}` : ''}</span>
+                <span class="muted">{r.when} · {r.by}{#if r.seconds != null}{' · '}{duration(r.seconds)}{/if}</span>
+                {#if r.error}<span class="err">{r.error}</span>{/if}
+                {#if r.note}<span class="muted small">{r.note}</span>{/if}
+              </span>
+              <span class="outcome">
+                {#if r.ai}
+                  <span class="chip ai" title="{r.ai.calls} AI calls · {r.ai.inputTokens.toLocaleString()} input / {r.ai.outputTokens.toLocaleString()} output tokens"
+                    >AI {fmtUsd(r.ai.cost)} · {r.ai.calls} page{r.ai.calls === 1 ? '' : 's'}</span
+                  >
+                {/if}
+                <span class="chip {r.status}">{STATUS[r.status] ?? r.status}</span>
+              </span>
+            </svelte:element>
           </li>
         {/each}
       </ul>
@@ -203,6 +198,20 @@
   }
   .when .muted {
     font-size: 0.8rem;
+  }
+  .cat {
+    align-self: flex-start;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .what {
+    font-size: 0.85rem;
+  }
+  .small {
+    font-size: 0.75rem;
   }
   .err {
     color: #8a2219;
