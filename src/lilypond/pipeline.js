@@ -54,12 +54,13 @@ export function sourceNote(lilypondVersion, source) {
  * Stamp the app-owned header and render date onto a LilyPond PDF, matching the
  * MuseScore-built parts: Letter gets a large centered title, the part on the
  * left, page number right and the date bottom-right; Lyre gets one
- * "Title - Part" line, the date top-right and the card's cut guides. `note`
+ * "Title - Part" line, the card's cut guides, and the date bottom-right in the
+ * card's 1/4" footer band (LY_FORMATS.lyre stops the music 0.25" above the cut). `note`
  * (the engraver and where the master came from) is printed before the date.
  */
 export async function stampOutput(path, { title, part, format, date, note }) {
   if (format === 'lyre') {
-    await stampCorners(path, { header: `${title} - ${part}`, date, note, datePosition: 'topRight', trim: LYRE_TRIM });
+    await stampCorners(path, { header: `${title} - ${part}`, date, note, datePosition: 'bottomRight', trim: LYRE_TRIM });
   } else {
     await stampCorners(path, { title, header: part, headerSize: 10, titleSize: 17, date, note, datePosition: 'bottomRight' });
   }

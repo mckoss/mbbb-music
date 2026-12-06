@@ -209,8 +209,9 @@ app-owned header and render-date stamp as MuseScore-built parts
 (`src/scores/stamp.js`, via `stampOutput` in `src/lilypond/pipeline.js`) is
 drawn into the reserved top band (1" Letter, 0.5" Lyre). The date is led by a
 source note, "LilyPond 2.24.3 · from MuseScore master" (or "from band PDFs
-(OMR)" / "(OMR + AI)"; `sourceNote` in `src/lilypond/pipeline.js`), which a long
-Lyre header line drops to keep the corner clear. Swing marked in the score (`<swing>`) is applied
+(OMR)" / "(OMR + AI)"; `sourceNote` in `src/lilypond/pipeline.js`). Both formats
+print it bottom-right: Letter in its 0.5" bottom margin, Lyre in the 1/4" band
+between the music (`bottom-margin = 5.75in`) and the card's cut line. Swing marked in the score (`<swing>`) is applied
 to the MIDI with LilyPond's `\applySwing`, and the fidelity check matches
 onsets within 0.05 beats.
 
