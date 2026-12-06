@@ -59,6 +59,7 @@ function sanitize(text) {
  *   three-zone letter header; omit for the lyre one-liner.
  * @param {number} [opts.headerSize]    Left-header font size, pt (default 8 / lyre).
  * @param {number} [opts.titleSize]     Centered-title font size, pt (letter).
+ * @param {number} [opts.topPad]        Points from the sheet top to the header (default 1/4").
  * @param {string} [opts.date]          Render timestamp.
  * @param {string} [opts.note]          Source note drawn before the date (e.g. the
  *   LilyPond version and what the master came from); dropped on a crowded Lyre line.
@@ -68,7 +69,7 @@ function sanitize(text) {
  */
 export async function stampCorners(
   pdfPath,
-  { header, title, headerSize = HEADER_SIZE, titleSize = 16, date, note, datePosition = 'bottomRight', trim } = {},
+  { header, title, headerSize = HEADER_SIZE, titleSize = 16, topPad = TOP_PAD, date, note, datePosition = 'bottomRight', trim } = {},
 ) {
   const doc = await PDFDocument.load(await readFile(pdfPath));
   const reg = await doc.embedFont(StandardFonts.Helvetica);
@@ -108,9 +109,12 @@ export async function stampCorners(
       }
     } else if (header) {
       // Lyre: one line top-left; page number appended on multi-page parts.
-      const text = multi ? `${header} - ${page_n}` : header;
-      const topBaseline = height - headerSize - TOP_PAD;
-      page.drawText(sanitize(text), { x: INSET, y: topBaseline, size: headerSize, font: bold, color: NEAR_BLACK });
+      // A long line shrinks to fit the card rather than running off it.
+      const text = sanitize(multi ? `${header} - ${page_n}` : header);
+      const room = cardRight - 2 * INSET;
+      const size = Math.min(headerSize, (headerSize * room) / Math.max(bold.widthOfTextAtSize(text, headerSize), 1));
+      const topBaseline = height - headerSize - topPad;
+      page.drawText(text, { x: INSET, y: topBaseline, size, font: bold, color: NEAR_BLACK });
     }
 
     if (date) {
