@@ -91,6 +91,14 @@ function variantTag(part: CatalogPart): string {
 }
 
 /**
+ * How a replaced part is marked in pickers: the band's own PDF is the "band
+ * original"; an earlier app-built version is an "older version".
+ */
+export function olderTag(part: { generated?: boolean }): string {
+  return part.generated ? 'older version' : 'band original';
+}
+
+/**
  * A picker label that is unique within a set of sibling parts. Normally just
  * {@link partLabel}, but when several parts share the same base label — e.g. two
  * different "Trumpet (B♭)" arrangements that carry no part number — it appends a
@@ -101,7 +109,7 @@ export function partOptionLabel(part: CatalogPart, siblings: CatalogPart[]): str
   // Older versions (masked originals) are labelled among themselves, then marked.
   const peers = siblings.filter((p) => !!p.superseded === !!part.superseded);
   const label = partOptionLabelAmong(part, peers);
-  return part.superseded ? `${label} — older version` : label;
+  return part.superseded ? `${label} — ${olderTag(part)}` : label;
 }
 
 function partOptionLabelAmong(part: CatalogPart, siblings: CatalogPart[]): string {
@@ -139,7 +147,7 @@ function partShortBase(part: CatalogPart): string {
 export function partShortLabel(part: CatalogPart, siblings: CatalogPart[]): string {
   const peers = siblings.filter((p) => !!p.superseded === !!part.superseded);
   const label = partShortLabelAmong(part, peers);
-  return part.superseded ? `${label} — older version` : label;
+  return part.superseded ? `${label} — ${olderTag(part)}` : label;
 }
 
 function partShortLabelAmong(part: CatalogPart, siblings: CatalogPart[]): string {

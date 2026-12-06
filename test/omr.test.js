@@ -99,3 +99,14 @@ test('selectPdfParts picks one Letter PDF per part, in score order', () => {
   assert.match(picked[1].name, /Trumpet.* 1$/);
   assert.equal(picked[1].key, 'bflat');
 });
+
+test('selectPdfParts reads the band PDFs a published draft masks, not its own output', () => {
+  const tune = {
+    parts: [{ sha256: 'gen', instrumentSlug: 'trumpet', partNumber: 1, format: 'letter', generated: true }],
+    masked: [
+      { bucket: 'parts', sha256: 'band', instrumentSlug: 'trumpet', partNumber: 1, format: 'letter' },
+      { bucket: 'scores', sha256: 'score', format: 'letter' },
+    ],
+  };
+  assert.deepEqual(selectPdfParts(tune).map((p) => p.sha256), ['band']);
+});

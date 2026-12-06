@@ -2,13 +2,14 @@
 // conversion is started by an admin, enforced here on the server).
 //   GET  /admin/lilypond → { jobs, builds } — queue state and each song's last build
 //   POST /admin/lilypond → { action: 'build', slugs, ai? } | { action: 'build-all' } | { action: 'revert', slug }
+//                          | { action: 'publish', slug, published } (a PDF draft, to players or back)
 // A song with a MuseScore master is converted from it; a PDF-only song gets a
 // draft master read from its part PDFs by OMR (src/omr/pipeline.js).
 // The hook already restricts /admin/* to admins; we re-check defensively.
 import { error, json } from '@sveltejs/kit';
 
 import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert } from '$lib/server/lilypond-runner';
-import { readState } from '$lib/server/lilypond-store';
+import { readState, setPublished } from '$lib/server/lilypond-store';
 
 function requireAdmin(locals: App.Locals) {
   if (locals.user?.role !== 'admin') throw error(403, 'Admins only');
@@ -25,6 +26,7 @@ function builds() {
       omr: b.report.omr ?? null,
       ai: b.report.ai ?? null,
       masterSha256: b.masterSha256,
+      published: b.published ?? null,
       outputs: b.outputs.length,
       parts: b.report.parts.length,
       passed: b.report.passed,
@@ -60,6 +62,12 @@ export async function POST({ locals, request }) {
     const slug = String(body.slug || '');
     if (!slug) throw error(400, 'No song given');
     return json({ reverted: revert(slug) });
+  }
+  if (body.action === 'publish') {
+    const slug = String(body.slug || '');
+    if (!slug) throw error(400, 'No song given');
+    if (!setPublished(slug, body.published !== false, by)) throw error(400, 'This song has no draft build to publish');
+    return json({ published: body.published !== false });
   }
   throw error(400, 'Unknown action');
 }

@@ -128,6 +128,7 @@ export async function buildFromPdfs(opts) {
     songSlug: opts.songSlug,
     title: opts.title,
     workDir: join(opts.workDir, 'render'),
+    source: opts.ai && ai ? 'from band PDFs (OMR + AI)' : 'from band PDFs (OMR)',
     // Parts are engraved for comparison against the band's PDFs; the catalog
     // keeps them as draft parts, out of players' part pickers.
     warnings,

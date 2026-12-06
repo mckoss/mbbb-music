@@ -40,16 +40,28 @@ export function renderStamp(d = new Date()) {
 }
 
 /**
+ * The footer's source note: "LilyPond 2.24.3 · from MuseScore master".
+ * @param {string} lilypondVersion  First line of `lilypond --version`.
+ * @param {string} [source]
+ */
+export function sourceNote(lilypondVersion, source) {
+  const m = /(\d+\.\d+(?:\.\d+)?)/.exec(lilypondVersion || '');
+  const engraver = m ? `LilyPond ${m[1]}` : 'LilyPond';
+  return source ? `${engraver} · ${source}` : engraver;
+}
+
+/**
  * Stamp the app-owned header and render date onto a LilyPond PDF, matching the
  * MuseScore-built parts: Letter gets a large centered title, the part on the
  * left, page number right and the date bottom-right; Lyre gets one
- * "Title - Part" line, the date top-right and the card's cut guides.
+ * "Title - Part" line, the date top-right and the card's cut guides. `note`
+ * (the engraver and where the master came from) is printed before the date.
  */
-export async function stampOutput(path, { title, part, format, date }) {
+export async function stampOutput(path, { title, part, format, date, note }) {
   if (format === 'lyre') {
-    await stampCorners(path, { header: `${title} - ${part}`, date, datePosition: 'topRight', trim: LYRE_TRIM });
+    await stampCorners(path, { header: `${title} - ${part}`, date, note, datePosition: 'topRight', trim: LYRE_TRIM });
   } else {
-    await stampCorners(path, { title, header: part, headerSize: 10, titleSize: 17, date, datePosition: 'bottomRight' });
+    await stampCorners(path, { title, header: part, headerSize: 10, titleSize: 17, date, note, datePosition: 'bottomRight' });
   }
 }
 
@@ -171,6 +183,7 @@ export async function convertMscz(opts) {
   }
   return renderMusicXml({
     ...opts,
+    source: opts.source ?? 'from MuseScore master',
     xmlPath,
     referenceMidi: haveRef ? refMidi : null,
     warnings,
@@ -198,6 +211,8 @@ export async function convertMscz(opts) {
  *                                       for a draft).
  * @param {string[]} [opts.formats]
  * @param {boolean} [opts.audio]
+ * @param {string} [opts.source]        Where the master came from, for the PDF
+ *   footer ("from MuseScore master", "from band PDFs (OMR)").
  * @param {string[]} [opts.warnings]     Warnings collected so far.
  * @param {Record<string,string>} [opts.versions]
  * @param {(msg: string) => void} [opts.log]
@@ -235,6 +250,13 @@ export async function renderMusicXml(opts) {
   await mkdir(outDir, { recursive: true });
   const outputs = [];
   const renderDate = opts.renderDate ?? renderStamp();
+  let lilypondVersion = '';
+  try {
+    lilypondVersion = (await run(tools.lilypond, ['--version'])).stdout.split('\n')[0].trim();
+  } catch {
+    /* reported as empty */
+  }
+  const note = sourceNote(lilypondVersion, opts.source);
   const scoreSource = fullScoreLy(src, title);
   const jobs = [
     { base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score' },
@@ -253,7 +275,7 @@ export async function renderMusicXml(opts) {
   await pool(jobs, 3, async (j) => {
     try {
       const path = await compile(tools, outDir, j.base, j.source);
-      await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate });
+      await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note });
       outputs.push({
         path,
         name: `${j.base}.pdf`,
@@ -294,12 +316,6 @@ export async function renderMusicXml(opts) {
   }
 
   const passed = Boolean(checks) && checks.filter((c) => !c.drums).every((c) => c.match >= PASS_THRESHOLD);
-  let lilypondVersion = '';
-  try {
-    lilypondVersion = (await run(tools.lilypond, ['--version'])).stdout.split('\n')[0].trim();
-  } catch {
-    /* reported as empty */
-  }
   outputs.sort((a, b) => a.name.localeCompare(b.name));
   return {
     outputs,

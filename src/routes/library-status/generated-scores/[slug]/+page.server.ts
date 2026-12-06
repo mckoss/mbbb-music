@@ -85,6 +85,7 @@ export function load({ params }) {
           passed: build.report.passed,
           outputs: build.outputs,
           ai: build.report.ai ?? null,
+          published: build.published ?? null,
         }
       : null,
     parts,

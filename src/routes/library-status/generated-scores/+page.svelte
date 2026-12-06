@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import type { Catalog, Tune } from '$lib/types';
+  import type { Catalog, CatalogPart, Tune } from '$lib/types';
   import { assetIndexFor, urlForSha } from '$lib/asset-urls';
   import { stripCopyOf, fmtDate } from '$lib/format';
   import { sourceStyle } from '$lib/sources';
@@ -158,6 +158,7 @@
     builtAt: string;
     builtBy: string | null;
     masterSha256: string;
+    published: { at: string; by: string | null } | null;
     outputs: number;
     parts: number;
     passed: boolean;
@@ -241,13 +242,19 @@
 
   // PDF-only songs: no MuseScore master, but part PDFs a draft master can be
   // read from (OMR). Drafts sit beside the band's PDFs and replace nothing.
+  // The band's own part PDFs, including those a published draft replaced.
+  const bandPartsOf = (t: Tune): CatalogPart[] =>
+    [...t.parts, ...((t.masked ?? []).filter((m) => m.bucket === 'parts') as unknown as CatalogPart[])].filter(
+      (p) => !p.shared && !p.generated && p.instrumentSlug,
+    );
   const pdfRows = $derived(
     tunes
-      .filter((t) => !t.musescore.length && t.parts.some((p) => !p.shared && !p.generated))
-      .map((t) => ({
+      .map((t) => ({ t, band: bandPartsOf(t) }))
+      .filter(({ t, band }) => !t.musescore.length && band.length)
+      .map(({ t, band }) => ({
         slug: t.slug,
         title: t.title,
-        partCount: new Set(t.parts.filter((p) => !p.shared && !p.generated).map((p) => `${p.instrumentSlug}|${(p.partNumbers ?? [p.partNumber]).join('-')}`)).size,
+        partCount: new Set(band.map((p) => `${p.instrumentSlug}|${(p.partNumbers ?? [p.partNumber]).join('-')}`)).size,
         build: lyBuilds[t.slug] ?? null,
         job: jobFor(t.slug),
       }))
@@ -446,7 +453,7 @@
                     {:else if r.job?.status === 'failed'}
                       <span class="ly-status failed" title={r.job.error ?? ''}>Failed: {r.job.error}</span>
                     {:else if r.build}
-                      <span class="ly-status">Built {fmtDate(r.build.builtAt)} · {r.build.parts} parts read{r.build.ai ? ` · AI-corrected ($${r.build.ai.cost.toFixed(2)})` : ''}</span>
+                      <span class="ly-status">Built {fmtDate(r.build.builtAt)} · {r.build.parts} parts read{r.build.ai ? ` · AI-corrected ($${r.build.ai.cost.toFixed(2)})` : ''} · {r.build.published ? 'published to players' : 'not published'}</span>
                     {:else}
                       <span class="muted">Not built</span>
                     {/if}
