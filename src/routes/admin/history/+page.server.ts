@@ -14,7 +14,7 @@ import { formatPacificDateTime } from '$lib/time';
 
 export interface HistoryRow {
   key: string;
-  category: 'drive' | 'lilypond' | 'origins';
+  category: 'drive' | 'lilypond' | 'origins' | 'mix';
   at: number;
   when: string;
   seconds: number | null;
@@ -27,6 +27,17 @@ export interface HistoryRow {
   href: string | null;
   ai: { cost: number; calls: number; inputTokens: number; outputTokens: number } | null;
   note: string | null;
+  /** Build steps skipped because their inputs had not changed. */
+  reused: string[];
+}
+
+/** "Made 3 PDFs · 1 MP3; reused 21 unchanged files" for a build's files. */
+function madeDetail(files: { kind: string; name: string; reused?: boolean }[] | undefined, outputs: number): string {
+  if (!files) return `Made ${outputs} files`;
+  const made = files.filter((f) => !f.reused);
+  const reused = files.length - made.length;
+  const madeText = made.length ? `Made ${filesSummary(made)}` : 'Made nothing new';
+  return reused ? `${madeText}; reused ${reused} unchanged file${reused === 1 ? '' : 's'}` : madeText;
 }
 
 export async function load({ locals }) {
@@ -50,12 +61,35 @@ export async function load({ locals }) {
         by: who(e.requestedBy),
         title: e.title,
         what: buildWhat(e.kind, e.ai),
-        detail: e.status === 'done' ? `Made ${e.files ? filesSummary(e.files) : `${e.outputs} files`}` : '',
+        detail: e.status === 'done' ? madeDetail(e.files, e.outputs) : '',
         status: e.status,
         error: e.status === 'done' ? null : e.error,
         href: `/admin/history/${encodeURIComponent(e.id)}`,
         ai: e.aiUsage?.calls ? e.aiUsage : null,
-        note: e.fromBuildRecord ? 'From the song’s build record (made before this history began).' : null,
+        note: e.fromBuildRecord
+          ? 'From the song’s build record (made before this history began).'
+          : e.force
+            ? 'Full rebuild: every step ran again.'
+            : null,
+        reused: e.reused ?? [],
+      });
+    } else if (e.kind === 'mix') {
+      rows.push({
+        key: `m-${e.id}`,
+        category: 'mix',
+        at,
+        when: when(at),
+        seconds: secs(e.startedAt, e.finishedAt),
+        by: who(e.requestedBy),
+        title: e.title,
+        what: 'Rendered a practice mix from the song’s band MIDI (made once, then kept)',
+        detail: '',
+        status: e.status,
+        error: e.error,
+        href: e.status === 'done' ? `/admin/history/${encodeURIComponent(e.id)}` : null,
+        ai: null,
+        note: null,
+        reused: [],
       });
     } else if (e.kind === 'origins') {
       const s = e.summary ?? {};
@@ -74,6 +108,7 @@ export async function load({ locals }) {
         href: null,
         ai: null,
         note: null,
+        reused: [],
       });
     } else if (e.kind === 'drive-sync' && !e.syncHistoryId) {
       // A finished sync is listed from its own record below; this is one that
@@ -93,6 +128,7 @@ export async function load({ locals }) {
         href: null,
         ai: null,
         note: null,
+        reused: [],
       });
     }
   }
@@ -115,6 +151,7 @@ export async function load({ locals }) {
       href: `/admin/sync-history/${r.id}`,
       ai: null,
       note: null,
+      reused: [],
     });
   }
   rows.sort((a, b) => b.at - a.at);

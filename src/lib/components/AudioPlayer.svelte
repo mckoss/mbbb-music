@@ -10,14 +10,22 @@
   let {
     sha,
     title,
-    compact = false
-  }: { sha: string | null; title: string; compact?: boolean } = $props();
+    compact = false,
+    tempoOverride = undefined
+  }: {
+    sha: string | null;
+    title: string;
+    compact?: boolean;
+    /** The song's tempo, for a recording outside the catalog (a practice mix). */
+    tempoOverride?: TuneTempo | null;
+  } = $props();
 
   // The count-in tempo self-resolves from the catalog by the recording's sha —
   // whichever tune owns this recording supplies its meter/BPM. Doing the lookup
   // here (not at call sites) keeps every practice surface uniform: score
   // overlay, gig set practice, the file viewer, and anything added later.
   const tempo = $derived.by<TuneTempo | null>(() => {
+    if (tempoOverride !== undefined) return tempoOverride;
     if (sha == null) return null;
     const catalog = page.data.catalog as Catalog | undefined;
     const tune = catalog?.tunes?.find((t) => t.audio?.some((a) => a.sha256 === sha));

@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { error } from '@sveltejs/kit';
 
 import { getAsset, casPath } from '$lib/server/library';
+import { isPracticeMix } from '$lib/server/practice-mix';
 
 const CONTENT_TYPE: Record<string, string> = {
   pdf: 'application/pdf',
@@ -30,7 +31,8 @@ const SHA_RE = /^[a-f0-9]{64}$/;
 
 /**
  * Stream a content-addressed blob. Serves only hashes present in the manifest
- * (so a path can never escape the CAS or read arbitrary files), with the right
+ * or practice mixes the server made (so a path can never escape the CAS or read
+ * arbitrary files), with the right
  * Content-Type, Range support (audio scrubbing), and immutable caching since the
  * bytes are addressed by their own hash. `?dl=<name>` forces a download.
  */
@@ -38,7 +40,8 @@ export async function GET({ params, request, url }) {
   const sha = params.sha ?? '';
   if (!SHA_RE.test(sha)) throw error(400, 'invalid content hash');
 
-  const meta = getAsset(sha);
+  // Practice mixes are made on demand and kept outside the catalog.
+  const meta = getAsset(sha) ?? (isPracticeMix(sha) ? { assetType: 'mp3', mimeType: 'audio/mpeg' } : null);
   if (!meta) throw error(404, 'unknown asset');
 
   const path = casPath(sha);

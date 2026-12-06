@@ -2,7 +2,7 @@
 // conversion is started by an admin, enforced here on the server).
 //   GET  /admin/lilypond → { jobs, builds, aiAvailable, aiSpend } — queue state, each song's
 //                          last build, and AI spend totals from the build history
-//   POST /admin/lilypond → { action: 'build', slugs, ai? } | { action: 'build-all' } | { action: 'revert', slug }
+//   POST /admin/lilypond → { action: 'build', slugs, ai?, force? } | { action: 'build-all' } | { action: 'revert', slug }
 //                          | { action: 'publish', slug, published } (a PDF draft, to players or back)
 // A song with a MuseScore master is converted from it; a PDF-only song gets a
 // draft master read from its part PDFs by OMR (src/omr/pipeline.js).
@@ -56,7 +56,8 @@ export async function POST({ locals, request }) {
     const slugs = Array.isArray(body.slugs) ? body.slugs.map(String).filter(Boolean) : [];
     if (!slugs.length) throw error(400, 'No songs given');
     // body.ai: run the AI correction pass (PDF-only songs; spends API credit).
-    return json(enqueue(slugs, by, { ai: body.ai === true }));
+    // body.force: redo every step, even ones whose inputs haven't changed.
+    return json(enqueue(slugs, by, { ai: body.ai === true, force: body.force === true }));
   }
   if (body.action === 'build-all') {
     return json(enqueue(allConvertibleSlugs(), by));

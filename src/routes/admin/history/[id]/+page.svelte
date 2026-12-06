@@ -25,11 +25,20 @@
     <h2>{e.title}</h2>
     <p class="body">{e.what}</p>
     <p class="muted">
-      {e.when} · {e.by}{#if e.seconds != null}{' · '}{duration(e.seconds)}{/if} · {e.status === 'done' ? `Made ${e.summary}` : e.status}
+      {e.when} · {e.by}{#if e.seconds != null}{' · '}{duration(e.seconds)}{/if} · {e.status === 'done' ? `Made ${e.summary}${e.reusedFiles ? `; reused ${e.reusedFiles} unchanged` : ''}` : e.status}
       {#if e.ai}· AI {fmtUsd(e.ai.cost)} for {e.ai.calls} page{e.ai.calls === 1 ? '' : 's'}{/if}
     </p>
     {#if e.error && e.status !== 'done'}<p class="err">{e.error}</p>{/if}
     {#if e.fromBuildRecord}<p class="muted small">From the song’s build record (made before this history began).</p>{/if}
+    {#if e.force}<p class="muted small">Full rebuild: every step ran again, even where nothing had changed.</p>{/if}
+    {#if e.reused.length}
+      <div class="reused">
+        <strong>Skipped because their inputs had not changed</strong>
+        <ul>
+          {#each e.reused as line, i (i)}<li>{line}</li>{/each}
+        </ul>
+      </div>
+    {/if}
     <p><a href={`/library-status/generated-scores/${e.slug}?from=${encodeURIComponent(from)}`}>Open the song’s Generated page</a></p>
   </header>
 
@@ -44,9 +53,10 @@
               <li>
                 <span class="name">
                   {f.part ?? f.name}{#if f.readingFor}{' '}for {f.readingFor}{/if}{#if f.format}{' · '}{f.format === 'lyre' ? 'Lyre' : 'Letter'}{/if}
-                  <span class="muted small">{f.name}{f.size ? ` · ${kb(f.size)}` : ''}</span>
+                  <span class="muted small">{f.name}{f.size ? ` · ${kb(f.size)}` : ''}{f.reused ? ' · reused (unchanged)' : ''}</span>
                 </span>
                 <span class="links">
+                  {#if /\.mp3$/i.test(f.name)}<a href={`/blob/${f.sha256}`} target="_blank" rel="noopener">Play</a>{/if}
                   {#if /\.pdf$/i.test(f.name)}<a href={viewHref({ sha: f.sha256, title: `${e.title} — ${f.part ?? f.name}`, from })}>View</a>{/if}
                   <a href={`/blob/${f.sha256}?dl=${encodeURIComponent(f.name)}`}>Download</a>
                 </span>
@@ -73,6 +83,16 @@
   }
   h2 {
     font-size: clamp(1.4rem, 3vw, 2rem);
+  }
+  .reused {
+    border-left: 3px solid var(--line);
+    padding-left: 10px;
+    font-size: 0.9rem;
+  }
+  .reused ul {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    color: var(--muted);
   }
   h3 {
     font-size: 1rem;

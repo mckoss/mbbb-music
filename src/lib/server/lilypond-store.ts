@@ -56,6 +56,8 @@ export interface LilypondReport {
   passed: boolean;
   warnings: string[];
   versions: Record<string, string>;
+  /** Steps skipped because their inputs had not changed (build cache), in words. */
+  reused?: string[];
 }
 
 export interface LilypondBuild {
@@ -68,6 +70,20 @@ export interface LilypondBuild {
   masterSha256: string;
   outputs: LilypondOutput[];
   report: LilypondReport;
+  /** The MusicXML the LilyPond sources were made from (in data/cas). */
+  musicxmlSha256?: string;
+  /**
+   * The band MIDI (in data/cas) and the part each of its tracks plays, after
+   * the tempo track: what practice mixes are made from. Null tracks: the MIDI's
+   * tracks could not be matched to staves.
+   */
+  audio?: { midiSha256: string; tracks: string[] | null };
+  /**
+   * The build's notes exist only in its stored LilyPond master (an AI draft
+   * made before the build cache), so a rebuild re-renders only its audio
+   * unless forced.
+   */
+  notesFromLy?: boolean;
   /**
    * A draft (origin 'omr') an admin reviewed and published: its parts replace
    * the band's PDFs for players, like any LilyPond build. A rebuild clears it.

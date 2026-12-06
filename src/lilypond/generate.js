@@ -166,6 +166,8 @@ export function partSlug(partName, index) {
 /**
  * @typedef {Object} SongSources
  * @property {string} music       Shared section: scheme defs + fixed-up variables.
+ * @property {string[]} [defs]     The scheme definitions alone.
+ * @property {Map<string, string>} [vars]  Each variable's assignment, by name.
  * @property {PartPlan[]} parts
  * @property {string} fullMusic   The full-band `<< … >>` with fixed-up staves.
  * @property {string|null} tempo
@@ -259,7 +261,7 @@ export function planSong(converted, parts, opts = {}) {
   }
 
   const music = [...p.schemeDefs, ...variables.values()].join('\n\n');
-  return { music, parts: [...plans, ...derived], fullMusic, tempo: p.tempo, header: headerFields(p.header) };
+  return { music, defs: p.schemeDefs, vars: variables, parts: [...plans, ...derived], fullMusic, tempo: p.tempo, header: headerFields(p.header) };
 }
 
 /** Staff size for a full score of `n` staves on Letter. */
@@ -310,11 +312,25 @@ export function partLy(src, part, title, format) {
     preamble(fmt.staffSize),
     headerBlock(title, fmt.compactTitle ? {} : src.header, { instrument: part.name }),
     `\\paper {\n  ${[...fmt.paper, ...NO_TITLES].join('\n  ')}\n}`,
-    src.music,
+    musicFor(src, part.staff),
     // Multi-bar rests always as the modern thick bar with a number (LilyPond
     // otherwise draws old "church rest" blocks for up to 10 bars).
     `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n  }\n}`,
   ].join('\n\n');
+}
+
+/**
+ * The shared music a staff needs: the scheme definitions and only the
+ * variables it uses, so a part's source (and so its build-cache key) changes
+ * only when its own music does.
+ *
+ * @param {SongSources} src
+ * @param {string} staff
+ */
+export function musicFor(src, staff) {
+  if (!src.vars) return src.music;
+  const used = [...src.vars].filter(([name]) => new RegExp(`\\\\${name}(?![A-Za-z])`).test(staff)).map(([, text]) => text);
+  return [...(src.defs ?? []), ...used].join('\n\n');
 }
 
 /**
@@ -332,4 +348,51 @@ export function midiLy(src) {
     src.music,
     `\\score {\n  \\articulate ${swing}\\unfoldRepeats ${src.fullMusic}\n  \\midi {\n    ${src.tempo ?? ''}\n    \\context { \\Score midiChannelMapping = #'instrument }\n  }\n}`,
   ].join('\n\n');
+}
+
+/**
+ * A staff's label from its instrumentName: a plain string, or the markup
+ * flatNames writes ("Trumpet in B" \smaller \flat → "Trumpet in Bb").
+ *
+ * @param {string} staffText
+ * @returns {string}
+ */
+export function staffLabel(staffText) {
+  const plain = /instrumentName\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(staffText);
+  if (plain) return plain[1];
+  // flatNames/nameMarkup write \markup { \concat { "Trumpet in B" \smaller \flat } }.
+  const markup = /instrumentName\s*=\s*\\markup\s*\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(staffText);
+  if (!markup) return '';
+  return markup[1]
+    .replace(/\\(?:smaller\s*)?\\?flat\b/g, '"b"')
+    .replace(/\\(?:smaller\s*)?\\?sharp\b/g, '"#"')
+    .match(/"((?:[^"\\]|\\.)*)"/g)
+    ?.map((q) => JSON.parse(q))
+    .join('') ?? '';
+}
+
+/**
+ * A MIDI score made from a stored full-score LilyPond master (fullScoreLy's
+ * output): its music, every pitched staff given its instrument sound, the
+ * cue notes silent, and the given swing and fallback tempo.
+ *
+ * @param {string} scoreLy
+ * @param {{ swing?: { first: number, second: number, unit: number }|null, tempo?: number|null }} [opts]
+ * @returns {{ source: string, tracks: string[], hasTempo: boolean }}
+ */
+export function midiFromScoreLy(scoreLy, opts = {}) {
+  const p = parseConverted(scoreLy);
+  if (!p.music) throw new Error('The stored LilyPond master has no \\score music');
+  let fullMusic = p.music;
+  const tracks = [];
+  for (const st of p.staves) {
+    const name = staffLabel(st.text) || st.name || '';
+    tracks.push(name);
+    if (st.kind === 'Staff') fullMusic = fullMusic.replace(st.text, setMidiSound(st.text, name));
+  }
+  // The layout's cue definition would make cue notes sound; midiLy brings the silent one.
+  const music = [...p.schemeDefs.filter((d) => !/^\s*mbbbCue\s*=/.test(d)), ...p.variables.values()].join('\n\n');
+  const hasTempo = /\\tempo\b/.test(music);
+  const tempo = !hasTempo && opts.tempo ? `\\tempo 4 = ${Math.round(opts.tempo)}` : null;
+  return { source: midiLy({ music, fullMusic, tempo, swing: opts.swing ?? null }), tracks, hasTempo };
 }

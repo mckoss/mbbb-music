@@ -274,7 +274,38 @@ an entry a previous server process left "running" reads back as "interrupted"
 (a deploy cut it off) with the AI it had already spent. Builds made before the
 history existed are listed from `state.json` (`backfillFromBuilds`). When you
 add a new kind of file processing, record it here too. Row wording lives in
-`src/lib/history-rows.ts`.
+`src/lib/history-rows.ts`. Each build entry carries `reused` (one line per step
+skipped because its inputs were unchanged), `force`, and `reused: true` on files
+that came from the cache; the list and detail pages show them as "Skipped —
+inputs unchanged".
+
+**Incremental rebuilds** (`src/lilypond/build-cache.js`, index in the gitignored
+`data/lilypond/cache.json`, files in `data/cas`). Every expensive step is keyed
+by `stepKey(step, ...inputs)`, the hash of its inputs plus a per-step recipe
+version in `RECIPES`: MuseScore export (master sha + MuseScore version), OMR per
+part (PDF sha), AI per part (PDF sha + OMR reading), engraving per PDF (LilyPond
+version + that `.ly` + header text), MIDI (its `.ly`), band MP3 (MIDI + sound set
++ render settings), practice mix (MIDI + track + mode + mix settings + sound
+set). A step whose key is cached is skipped and logged. **Bump that step's
+`RECIPES` entry whenever its code changes output without changing its inputs**,
+or old results keep being reused. MusicXML → `.ly` always reruns (cheap); each
+part's `.ly` holds only the variables it uses (`musicFor` in `generate.js`), so
+editing one part re-engraves only that part and the score. The Generated page's
+**Full rebuild** checkbox sends `force: true` (every step reruns; with AI, every
+page is paid for again). Builds record `musicxmlSha256` and `audio: { midiSha256,
+tracks }` in `state.json`. An AI draft made before the cache (no
+`musicxmlSha256`) is not re-read on rebuild: `refreshLegacyDraft` keeps its
+notes and PDFs and re-renders only its audio from the stored score `.ly`
+(`midiFromScoreLy`, `refreshAudioFromLy`); Full rebuild reads the PDFs again.
+
+**Practice mixes** (`src/lilypond/mix.js`, `src/lib/server/practice-mix.ts`,
+`/api/practice-mix`): Practice mode's recording picker offers "<part> boosted"
+(band −10 dB) and "Band minus <part>" for the current part's track in the band
+MIDI (`matchTrack` in `src/lib/practice-mix.ts`; alto horn falls back to the
+trombone track). Mixes are made on first request (one render at a time),
+cached under the `mix:` key prefix, served by `/blob/<sha>` (`isPracticeMix`),
+and recorded in the Processing history as kind `mix`. Offline packets don't
+pre-make them.
 
 **Never hide a feature without saying why.** When an admin feature is off for a
 missing setting (a key, a tool, a config value), keep its control visible but
