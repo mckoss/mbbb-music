@@ -30,6 +30,9 @@ function builds() {
       passed: b.report.passed,
       warnings: b.report.warnings,
       checks: b.report.checks,
+      derived: b.report.parts
+        .filter((p) => p.derivedFrom)
+        .map((p) => ({ name: p.name, derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 })),
     };
   }
   return out;

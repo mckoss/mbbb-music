@@ -7,6 +7,7 @@
 import { parseConverted } from './lyparse.js';
 import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
+import { isTromboneSource, hornName, hornVoice } from './derive.js';
 import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
 
 export const LILYPOND_VERSION = '2.24.3';
@@ -111,6 +112,9 @@ export function partSlug(partName, index) {
  * @property {string} slug   Unique filename slug.
  * @property {string} staff  The fixed-up `\new Staff …` / `\new DrumStaff …` text.
  * @property {boolean} drums
+ * @property {string} [derivedFrom]  Source part name of a derived (alto horn) part.
+ * @property {Array<{ from: number, to: number, octaves: number }>} [moved]  Phrases range-fitted by octave.
+ * @property {number} [outOfRange]  Notes still outside the target range.
  */
 
 /**
@@ -128,9 +132,11 @@ export function partSlug(partName, index) {
  *
  * @param {string} converted         musicxml2ly output (run with --absolute).
  * @param {import('./musicxml.js').PartInfo[]} parts  From the MusicXML, score order.
+ * @param {{ altoHorn?: boolean }} [opts]  altoHorn: add an E♭ alto horn part
+ *   for each trombone part (parts only; never in the full score or the audio).
  * @returns {SongSources}
  */
-export function planSong(converted, parts) {
+export function planSong(converted, parts, opts = {}) {
   const fixed = cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(converted)))));
   const p = parseConverted(fixed);
   if (!p.music) throw new Error('musicxml2ly output has no \\score music');
@@ -164,8 +170,37 @@ export function planSong(converted, parts) {
     return { name, slug, staff, drums };
   });
 
+  // Alto horn parts transcribed from the trombone parts (derive.js).
+  const derived = [];
+  // A master that already has an alto horn part needs no transcription.
+  const hasHorn = plans.some((pl) => !pl.drums && detectInstrument(translatePartName(pl.name))?.slug === 'alto-horn');
+  if (opts.altoHorn && !hasHorn) {
+    for (const [i, plan] of plans.entries()) {
+      const voices = p.staves[i].voices;
+      if (plan.drums || !voices.length || !isTromboneSource(plan.name)) continue;
+      let staff = plan.staff;
+      const moved = [];
+      let outOfRange = 0;
+      for (const v of voices) {
+        const horn = hornVoice(v, variables.get(v) ?? '');
+        variables.set(horn.name, horn.text);
+        staff = staff.replace(new RegExp(`\\\\${v}(?![A-Za-z])`, 'g'), `\\${horn.name}`);
+        moved.push(...horn.moved);
+        outOfRange += horn.outOfRange;
+      }
+      const name = hornName(plan.name);
+      const num = plan.name.match(/(\d+)/)?.[1];
+      let slug = `alto-horn-eflat-from-trombone${num ? `-part${num}` : ''}`;
+      const n = (used.get(slug) ?? 0) + 1;
+      used.set(slug, n);
+      if (n > 1) slug = `${slug}-${n}`;
+      staff = setInstrumentName(staff.replace(/\\set\s+Staff\.midiInstrument\s*=\s*"[^"]*"/, '\\set Staff.midiInstrument = "french horn"'), name);
+      derived.push({ name, slug, staff, drums: false, derivedFrom: plan.name, moved, outOfRange });
+    }
+  }
+
   const music = [...p.schemeDefs, ...variables.values()].join('\n\n');
-  return { music, parts: plans, fullMusic, tempo: p.tempo, header: headerFields(p.header) };
+  return { music, parts: [...plans, ...derived], fullMusic, tempo: p.tempo, header: headerFields(p.header) };
 }
 
 /** Staff size for a full score of `n` staves on Letter. */

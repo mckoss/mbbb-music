@@ -163,6 +163,7 @@
     passed: boolean;
     warnings: string[];
     checks: LyCheck[] | null;
+    derived?: { name: string; derivedFrom: string; moved: { from: number; to: number; octaves: number }[]; outOfRange: number }[];
   }
   interface LyJob {
     slug: string;
@@ -379,6 +380,17 @@
                         </li>
                       {/each}
                     </ul>
+                    {#each r.build.derived ?? [] as d, i (i)}
+                      <p class="ly-derived">
+                        <strong>{d.name}</strong>: transposed from {d.derivedFrom}.
+                        {#if d.moved.length}
+                          Moved an octave to fit the horn's range: {d.moved.map((m) => `${m.from === m.to ? `bar ${m.from}` : `bars ${m.from}–${m.to}`} ${m.octaves > 0 ? 'up' : 'down'}`).join(', ')}.
+                        {:else}
+                          No octave changes needed.
+                        {/if}
+                        {#if d.outOfRange}{d.outOfRange} note{d.outOfRange === 1 ? '' : 's'} still outside G3–G5 (written).{/if}
+                      </p>
+                    {/each}
                     {#each r.build.warnings as w, i (i)}<p class="ly-error">{w}</p>{/each}
                   </td>
                 </tr>
@@ -651,6 +663,10 @@
     text-decoration: underline;
     color: inherit;
     font: inherit;
+  }
+  .ly-report .ly-derived {
+    margin: 0.4rem 0 0;
+    font-size: 0.9rem;
   }
   .ly-report ul {
     list-style: none;
