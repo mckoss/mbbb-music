@@ -5,6 +5,9 @@
 // Tokens (space separated, one bar per line):
 //   C#5q  Bb4e.  F5h~    note: pitch (actual, key signature applied) + duration
 //                        w h q e s t (whole … 32nd), dots, ~ = tied to the next
+//                        (the AI exchange uses the *printed* form instead — an
+//                        accidental only where one is printed, n = natural —
+//                        converted by toPrinted / resolvePrinted)
 //   C5+E5+G5q            chord
 //   F5qx                 x notehead (spoken/percussive shout)
 //   rq  re.              rest;  R = whole-bar rest
@@ -201,6 +204,121 @@ export function parseCompact(text) {
     } else throw new Error(`Unreadable token "${tok}"`);
   }
   return bar;
+}
+
+// ── Printed accidentals ────────────────────────────────────────────────────
+//
+// The AI transcribes bars *as printed*: a pitch carries an accidental only
+// where a sign is printed before that note (b # n bb ##), and a plain letter
+// means "no sign". The music rules that turn that into the pitch played are
+// applied here, deterministically, never left to the model:
+//   - the key signature applies to every plain note of its letter, any octave;
+//   - a printed accidental lasts to the end of the bar, for that letter and
+//     octave only;
+//   - a note tied over the barline keeps its pitch: the first plain note of that
+//     letter and octave in the next bar, before any other accidental, takes it.
+// `toPrinted` is the exact inverse, used to show the OMR reading in the same
+// form. Both work on the compact text, bar by bar, and return the key and the
+// tied-over pitches at the end, so pages can be processed in sequence.
+
+const SHARP_ORDER = 'FCGDAEB';
+const FLAT_ORDER = 'BEADGCF';
+const PRINT_TEXT = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };
+
+/** The alteration the key signature gives a letter. */
+function keyAlter(fifths, step) {
+  if (fifths > 0) return SHARP_ORDER.indexOf(step) < fifths ? 1 : 0;
+  if (fifths < 0) return FLAT_ORDER.indexOf(step) < -fifths ? -1 : 0;
+  return 0;
+}
+
+// A note or chord token inside a bar (with an optional grace prefix), keeping
+// what precedes it (start, space, or a tuplet's "(").
+const NOTE_IN_BAR = /(^|[\s(])(g?)((?:[A-G](?:##|bb|#|b|n)?\d)(?:\+[A-G](?:##|bb|#|b|n)?\d)*)([whqest]\.{0,2}x?)(~?)(?=$|[\s)])/g;
+const PITCH = /^([A-G])(##|bb|#|b|n)?(\d)$/;
+
+/**
+ * Rewrite every pitch of a page's bars with `pitchFn`, tracking the key, the
+ * accidentals in force in each bar, and ties over the barline.
+ *
+ * @param {string[]} bars
+ * @param {{ fifths?: number, tiedIn?: Map<string, number> }} start
+ * @param {(p: { step: string, acc: string|undefined, octave: string }, inForce: number, fromTie: boolean) => { text: string, alter: number, sets: boolean }} pitchFn
+ */
+function walkPitches(bars, start, pitchFn) {
+  let fifths = start.fifths ?? 0;
+  let tiedIn = new Map(start.tiedIn ?? []);
+  const out = bars.map((text) => {
+    const k = String(text).match(/(?:^|\s)K(-?\d+)(?=\s|$)/);
+    if (k) fifths = Number(k[1]);
+    /** Accidentals printed so far in this bar, by letter+octave. */
+    const inBar = new Map();
+    let lastTie = new Map();
+    let lastWasTied = false;
+    const rewritten = String(text).replace(NOTE_IN_BAR, (_, lead, grace, chord, dur, tie) => {
+      const pitches = chord.split('+').map((p) => {
+        const [, step, acc, octave] = p.match(PITCH);
+        const at = `${step}${octave}`;
+        const tied = tiedIn.has(at) && !inBar.has(at);
+        const inForce = inBar.has(at) ? inBar.get(at) : tied ? tiedIn.get(at) : keyAlter(fifths, step);
+        const r = pitchFn({ step, acc, octave }, inForce, tied);
+        if (tied) tiedIn.delete(at);
+        if (r.sets) inBar.set(at, r.alter);
+        return { text: r.text, at, alter: r.alter };
+      });
+      if (!grace) {
+        lastWasTied = Boolean(tie);
+        lastTie = new Map(tie ? pitches.map((p) => [p.at, p.alter]) : []);
+      }
+      return `${lead}${grace}${pitches.map((p) => p.text).join('+')}${dur}${tie}`;
+    });
+    tiedIn = lastWasTied ? lastTie : new Map();
+    return rewritten;
+  });
+  return { bars: out, fifths, tiedOut: tiedIn };
+}
+
+/**
+ * Bars as printed → bars with the pitches played (key signature, accidentals
+ * to the barline, ties over the barline applied).
+ *
+ * @param {string[]} bars
+ * @param {{ fifths?: number, tiedIn?: Map<string, number> }} [start]
+ * @returns {{ bars: string[], fifths: number, tiedOut: Map<string, number> }}
+ */
+export function resolvePrinted(bars, start = {}) {
+  return walkPitches(bars, start, ({ step, acc, octave }, inForce) => {
+    const alter = acc === undefined ? inForce : TEXT_ALTER[acc];
+    return { text: `${step}${ALTER_TEXT[alter]}${octave}`, alter, sets: acc !== undefined };
+  });
+}
+
+/**
+ * Bars with the pitches played → bars as an engraver would print them (an
+ * accidental only where the key, the bar's earlier accidentals or a tie don't
+ * already give the pitch). The inverse of `resolvePrinted`.
+ *
+ * @param {string[]} bars
+ * @param {{ fifths?: number, tiedIn?: Map<string, number> }} [start]
+ * @returns {{ bars: string[], fifths: number, tiedOut: Map<string, number> }}
+ */
+export function toPrinted(bars, start = {}) {
+  return walkPitches(bars, start, ({ step, acc, octave }, inForce) => {
+    const alter = TEXT_ALTER[acc ?? ''];
+    const plain = alter === inForce;
+    return { text: `${step}${plain ? '' : PRINT_TEXT[alter]}${octave}`, alter, sets: !plain };
+  });
+}
+
+/**
+ * Pitches (letter+octave → alteration) a bar with the pitches played ties over
+ * its closing barline, as `resolvePrinted`'s `tiedIn` for the next bar.
+ *
+ * @param {string} bar
+ * @returns {Map<string, number>}
+ */
+export function tiedOver(bar) {
+  return walkPitches([bar], {}, ({ step, acc, octave }) => ({ text: `${step}${acc ?? ''}${octave}`, alter: TEXT_ALTER[acc ?? ''], sets: false })).tiedOut;
 }
 
 /** Total ticks of a parsed bar (a whole-bar rest counts as `fullBar`). */

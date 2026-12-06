@@ -18,7 +18,7 @@ export const RECIPES = {
   /** Audiveris + bar repair of one part PDF. */
   omr: 1,
   /** AI correction of one OMR part. */
-  ai: 1,
+  ai: 2,
   /** LilyPond compile + header/date stamp of one PDF. */
   engrave: 1,
   /** LilyPond MIDI compile. */

@@ -257,7 +257,11 @@ cloud dev environment has no key). Per page of each part PDF, Claude Opus 5.5
 (`claude-opus-5-5`, effort `high`, structured JSON output, server-side refusal
 fallback, cached system prompt) sees the page image (`pdf-image.js`) beside the
 OMR reading in the compact one-line-per-bar notation of `compact.js`, and returns
-the page's bars. Every returned bar is parsed and checked against the time
+the page's bars. Both sides use the *printed* form: an accidental only where
+one is printed (`n` = natural). The model never applies the key signature,
+accidentals carried to the barline, or ties itself — code does
+(`resolvePrinted`; `toPrinted` turns the OMR reading into the same form), so a
+flat the model forgot to carry can't drop out. Every returned bar is then parsed and checked against the time
 signature (`validatePage`); valid pages replace the OMR bars, invalid bars keep
 the OMR reading, and each call's tokens and USD cost go into the build report.
 Tests stub the client (`stream(params).finalMessage()`); no test calls the API.
