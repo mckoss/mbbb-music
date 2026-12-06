@@ -303,7 +303,8 @@ inputs unchanged".
 `data/lilypond/cache.json`, files in `data/cas`). Every expensive step is keyed
 by `stepKey(step, ...inputs)`, the hash of its inputs plus a per-step recipe
 version in `RECIPES`: MuseScore export (master sha + MuseScore version), OMR per
-part (PDF sha), AI per part (PDF sha + OMR reading), engraving per PDF (LilyPond
+part (PDF sha), AI per part (PDF sha + OMR reading + `AI_RECIPE`: model, effort,
+token limit, system prompt and answer format, so changing any of them re-asks), engraving per PDF (LilyPond
 version + that `.ly` + header text), MIDI (its `.ly`), band MP3 (MIDI + sound set
 + render settings), practice mix (MIDI + track + mode + mix settings + sound
 set). A step whose key is cached is skipped and logged. **Bump that step's

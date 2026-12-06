@@ -15,6 +15,7 @@ export const AI_MODEL = 'claude-opus-5-5';
 /** USD per million tokens for AI_MODEL (cache writes at 1.25× input, reads $0.20). */
 export const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
 const EFFORT = 'high';
+const MAX_TOKENS = 32000;
 
 export const SYSTEM_PROMPT = `You correct optical music recognition (OMR) of one instrumental part from a brass band library, one page at a time.
 
@@ -51,6 +52,14 @@ export const RESPONSE_FORMAT = {
     additionalProperties: false,
   },
 };
+
+/**
+ * Everything about how the model is asked, apart from each page's content:
+ * model, effort, token limit, system prompt and answer format. It is part of
+ * every AI cache key (the per-part step and each kept page), so changing any of
+ * them makes the next build ask the model again instead of reusing old answers.
+ */
+export const AI_RECIPE = hashOf(AI_MODEL, EFFORT, String(MAX_TOKENS), SYSTEM_PROMPT, JSON.stringify(RESPONSE_FORMAT));
 
 /** USD cost of one response's usage at AI_MODEL prices. */
 export function usageCost(u) {
@@ -120,7 +129,7 @@ export function pageMessage({ partName, pageIndex, pageCount, firstBar, expected
 async function askModel(client, content) {
   const params = {
     model: AI_MODEL,
-    max_tokens: 32000,
+    max_tokens: MAX_TOKENS,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: EFFORT, format: RESPONSE_FORMAT },
@@ -244,7 +253,7 @@ export async function correctPart(opts) {
       bars: idx.map((i) => printed[i]),
       png: images[p],
     });
-    const pageKey = opts.pageCache ? stepKey('ai', 'page', hashOf(JSON.stringify(content))) : null;
+    const pageKey = opts.pageCache ? stepKey('ai', 'page', AI_RECIPE, hashOf(JSON.stringify(content))) : null;
     const kept = pageKey ? await opts.pageCache.get(pageKey).catch(() => null) : null;
     log(`${opts.partName}: AI checking page ${p + 1} of ${pages.length} of its PDF${kept ? ' (answer reused)' : ''}`);
     /** @type {{ result: any, usage: any, stop: string }} */

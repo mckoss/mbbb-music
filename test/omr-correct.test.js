@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf, resolvePrinted, toPrinted, tiedOver, DIVISIONS } from '../src/omr/compact.js';
-import { correctPart, validatePage, pageFirstBars, pagesOf, usageCost, AI_MODEL, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
+import { correctPart, validatePage, pageFirstBars, pagesOf, usageCost, AI_MODEL, AI_RECIPE, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
+import { hashOf } from '../src/lilypond/build-cache.js';
 
 const roundTrip = (text, fullBar = 192) => measureToCompact(compactToMeasure('', text, { number: 1, fullBar, tiedFrom: new Set() }));
 
@@ -207,6 +208,11 @@ test('a stopped AI pass keeps finished pages, and the next run pays only for the
   assert.equal(live.length, 1);
   assert.deepEqual([...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => measureToCompact(m[0])), ['E5w', 'F5w']);
   assert.ok(r.notes.some((n) => /1 page reused from an earlier build/.test(n)));
+
+  // The cache key covers how the model was asked: AI_RECIPE is exactly the
+  // request's model, effort, token limit, system prompt and answer format.
+  const p = asked[0];
+  assert.equal(hashOf(p.model, p.output_config.effort, String(p.max_tokens), p.system[0].text, JSON.stringify(p.output_config.format)), AI_RECIPE);
 });
 
 test('printed accidentals: a flat carries to the barline and over a tie', () => {
