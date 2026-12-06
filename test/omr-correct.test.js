@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
-import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf } from '../src/omr/compact.js';
+import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf, DIVISIONS } from '../src/omr/compact.js';
 import { correctPart, validatePage, pageFirstBars, pagesOf, usageCost, AI_MODEL, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
 
 const roundTrip = (text, fullBar = 192) => measureToCompact(compactToMeasure('', text, { number: 1, fullBar, tiedFrom: new Set() }));
@@ -26,11 +26,19 @@ test('compact notation round-trips through MusicXML', () => {
 });
 
 test('ticks and bar lengths follow durations, dots and tuplets', () => {
-  assert.equal(ticksOf('q'), 48);
-  assert.equal(ticksOf('e', 1), 36);
-  assert.equal(ticksOf('e', 0, { actual: 3, normal: 2 }), 16);
-  assert.equal(barLength(parseCompact('3(C5e D5e E5e) rq rh'), 192), 192);
-  assert.equal(barLength(parseCompact('gD5s C5w'), 192), 192, 'grace notes take no time');
+  const Q = DIVISIONS;
+  assert.equal(ticksOf('q'), Q);
+  assert.equal(ticksOf('e', 1), (Q * 3) / 4);
+  assert.equal(ticksOf('e', 0, { actual: 3, normal: 2 }), Q / 3);
+  // Every supported tuplet, down to 32nds, is a whole number of ticks:
+  // musicxml2ly crashes on a fractional <duration>.
+  for (const actual of [2, 3, 5, 6, 7]) {
+    const normal = { 2: 3, 3: 2, 5: 4, 6: 4, 7: 4 }[actual];
+    for (const code of ['w', 'h', 'q', 'e', 's', 't']) assert.ok(Number.isInteger(ticksOf(code, 0, { actual, normal })), `${actual}-tuplet ${code}`);
+  }
+  assert.equal(barLength(parseCompact('3(C5e D5e E5e) rq rh'), 4 * Q), 4 * Q);
+  assert.equal(barLength(parseCompact('5(C5s D5s E5s F5s G5s) rq rh'), 4 * Q), 4 * Q);
+  assert.equal(barLength(parseCompact('gD5s C5w'), 4 * Q), 4 * Q, 'grace notes take no time');
   assert.equal(barLength(parseCompact('R'), 144), 144);
   assert.throws(() => parseCompact('C5z'), /Unreadable token/);
 });
@@ -52,13 +60,13 @@ test('rebuilt bars keep attributes and directions, apply time changes', () => {
   assert.match(m, /<duration>48<\/duration>/);
 });
 
-test('normalizeDivisions rescales durations to 48 per quarter', () => {
+test('normalizeDivisions rescales durations to DIVISIONS per quarter', () => {
   const [m1, m2] = normalizeDivisions([
     '<measure><attributes><divisions>8</divisions></attributes><note><duration>8</duration></note></measure>',
     '<measure><note><duration>4</duration></note></measure>',
   ]);
-  assert.match(m1, /<divisions>48<\/divisions>.*<duration>48<\/duration>/);
-  assert.match(m2, /<duration>24<\/duration>/);
+  assert.match(m1, new RegExp(`<divisions>${DIVISIONS}</divisions>.*<duration>${DIVISIONS}</duration>`));
+  assert.match(m2, new RegExp(`<duration>${DIVISIONS / 2}</duration>`));
 });
 
 test('validatePage flags bars that do not add up, allowing pickups', () => {

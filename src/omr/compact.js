@@ -13,11 +13,13 @@
 //   T3/4  K-2            time signature, key (fifths) change at this bar
 //   |:  :|  [1  1]       repeat start / end, ending start / end
 //
-// Durations are stored with a fixed 48 divisions per quarter note so every
-// rebuilt bar (including triplet 16ths and dotted 32nds) has integer lengths.
+// Durations are stored with a fixed 1680 divisions per quarter note
+// (48 × 5 × 7) so every rebuilt bar has integer lengths: triplets, dotted
+// 32nds, and 5- and 7-tuplets too. A fractional <duration> would crash
+// musicxml2ly.
 
-export const DIVISIONS = 48;
-const TYPE_TICKS = { w: 192, h: 96, q: 48, e: 24, s: 12, t: 6 };
+export const DIVISIONS = 1680;
+const TYPE_TICKS = { w: 4 * DIVISIONS, h: 2 * DIVISIONS, q: DIVISIONS, e: DIVISIONS / 2, s: DIVISIONS / 4, t: DIVISIONS / 8 };
 const TYPE_NAME = { w: 'whole', h: 'half', q: 'quarter', e: 'eighth', s: '16th', t: '32nd' };
 const NAME_TYPE = Object.fromEntries(Object.entries(TYPE_NAME).map(([k, v]) => [v, k]));
 const TUPLET_NORMAL = { 2: 3, 3: 2, 5: 4, 6: 4, 7: 4 };
@@ -27,7 +29,7 @@ const TEXT_ALTER = { bb: -2, b: -1, '': 0, '#': 1, '##': 2, n: 0 };
 
 const tag = (xml, name) => xml.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)<\\/${name}>`))?.[1]?.trim() ?? null;
 
-/** Ticks (at 48/quarter) of a duration code with dots and an optional tuplet ratio. */
+/** Ticks (at DIVISIONS per quarter) of a duration code with dots and an optional tuplet ratio. */
 export function ticksOf(code, dots = 0, tuplet = null) {
   let t = TYPE_TICKS[code];
   let add = t / 2;

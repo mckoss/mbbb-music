@@ -224,6 +224,19 @@ export function findTempo(measures) {
   return null;
 }
 
+/** Full-bar length, in the part's divisions, at the end of `measures`. */
+export function lastBarLength(measures) {
+  let divisions = 1;
+  let beats = 4;
+  let beatType = 4;
+  for (const m of measures) {
+    divisions = Number(m.match(/<divisions>\s*(\d+)/)?.[1] ?? divisions);
+    beats = Number(m.match(/<beats>\s*(\d+)/)?.[1] ?? beats);
+    beatType = Number(m.match(/<beat-type>\s*(\d+)/)?.[1] ?? beatType);
+  }
+  return Math.round((divisions * beats * 4) / beatType);
+}
+
 /**
  * Merge prepared parts into one score-partwise document. Shorter parts are
  * padded with rest bars so every part has the same length; the tempo is set
@@ -240,9 +253,10 @@ export function mergeParts(parts, meta) {
     const measures = [...p.measures];
     if (measures.length < longest) {
       notes.push(`${p.name ?? p.id}: ${longest - measures.length} bar${longest - measures.length === 1 ? '' : 's'} shorter than the longest part; padded with rests.`);
-      const last = measures.at(-1) ?? '';
-      const dur = Number(last.match(/<rest measure="yes"\/>\s*<duration>(\d+)/)?.[1] ?? 0) || null;
-      for (let i = measures.length; i < longest; i++) measures.push(restMeasure(i + 1, dur ?? 4));
+      // A padding bar is a whole-bar rest as long as the part's last bar's
+      // time signature makes it, at the part's own divisions.
+      const dur = lastBarLength(measures);
+      for (let i = measures.length; i < longest; i++) measures.push(restMeasure(i + 1, dur));
     }
     return { ...p, measures };
   });

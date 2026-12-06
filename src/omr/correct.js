@@ -7,7 +7,7 @@
 
 import { pdfPageText } from './pdf-text.js';
 import { renderPdfPages } from './pdf-image.js';
-import { normalizeDivisions, measureToCompact, compactToMeasure, parseCompact, barLength, barTicks } from './compact.js';
+import { normalizeDivisions, measureToCompact, compactToMeasure, parseCompact, barLength, barTicks, DIVISIONS } from './compact.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 /** USD per million tokens for AI_MODEL (cache writes at 1.25× input, reads $0.20). */
@@ -150,7 +150,7 @@ export function validatePage(bars, { time, isFirstPage }) {
       const full = barTicks(t[0], t[1]);
       const len = barLength(bar, full);
       const pickup = isFirstPage && i === 0;
-      if (len !== full && !(pickup && len < full && len > 0)) problems.push(`bar ${i + 1} adds up to ${len / 48} beats, not ${full / 48}`);
+      if (len !== full && !(pickup && len < full && len > 0)) problems.push(`bar ${i + 1} adds up to ${len / DIVISIONS} beats, not ${full / DIVISIONS}`);
       return { text, bar, full };
     } catch (err) {
       problems.push(`bar ${i + 1}: ${err.message}`);
