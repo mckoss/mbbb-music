@@ -327,6 +327,9 @@ export async function convertMscz(opts) {
  * @param {boolean} [opts.audio]
  * @param {string} [opts.source]        Where the master came from, for the PDF
  *   footer ("from MuseScore master", "from band PDFs (copyist + AI)").
+ * @param {(partName: string) => string|undefined} [opts.partSource]  A part's own
+ *   footer source ("from band PDFs (copyist + AI)"); default: `opts.source`.
+ * @param {string} [opts.renderDate]    Date stamp printed on the PDFs (renderStamp).
  * @param {string[]} [opts.warnings]     Warnings collected so far.
  * @param {Record<string,string>} [opts.versions]
  * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.
@@ -377,9 +380,13 @@ export async function renderMusicXml(opts) {
     /* reported as empty */
   }
   const note = sourceNote(lilypondVersion, opts.source);
+  const partNote = (name) => {
+    const own = opts.partSource?.(name);
+    return own ? sourceNote(lilypondVersion, own) : note;
+  };
   const scoreSource = fullScoreLy(src, title);
   const jobs = [
-    { base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score' },
+    { base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score', note },
     ...src.parts.filter(engraves).flatMap((p) =>
       formats.map((f) => ({
         base: `${songSlug}-${p.slug}-${f}`,
@@ -387,13 +394,16 @@ export async function renderMusicXml(opts) {
         kind: 'part',
         format: f,
         part: p.name,
+        // A part's footer names where its own notes came from (a derived part:
+        // the part it was made from); the full score's covers the whole song.
+        note: partNote(p.derivedFrom ?? p.name),
         ...(p.transposition ? { transposition: p.transposition } : {}),
       })),
     ),
   ];
   // A PDF is made again only when its LilyPond source (or the stamp it gets,
   // minus the date) changed; a reused one keeps the date it was rendered.
-  const keyed = jobs.map((j) => ({ ...j, key: stepKey('engrave', lilypondVersion, j.source, { title, part: j.part, format: j.format, note }) }));
+  const keyed = jobs.map((j) => ({ ...j, key: stepKey('engrave', lilypondVersion, j.source, { title, part: j.part, format: j.format, note: j.note }) }));
   const hits = await Promise.all(keyed.map((j) => lookup(j.key)));
   const toMake = keyed.filter((_, i) => !hits[i]);
   const reusedPdfs = jobs.length - toMake.length;
@@ -412,7 +422,7 @@ export async function renderMusicXml(opts) {
   await pool(toMake, 3, async (j) => {
     try {
       const path = await compile(tools, outDir, j.base, j.source);
-      await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note });
+      await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note: j.note });
       await cache.put(j.key, path);
       outputs.push(entry(j, path, false));
     } catch (err) {

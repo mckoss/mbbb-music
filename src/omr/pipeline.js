@@ -272,7 +272,12 @@ export async function buildFromPdfs(opts) {
     songSlug: opts.songSlug,
     title: opts.title,
     workDir: join(opts.workDir, 'render'),
+    // The full score names every reader the song used; each part names only its own.
     source: readerNote(omr, Boolean(opts.ai && ai)),
+    partSource: (name) => {
+      const o = omr.find((x) => x.part === name && !x.skipped && !x.failed);
+      return o ? readerNote([o], Boolean(opts.ai && ai)) : undefined;
+    },
     renderDate: opts.renderDate,
     // Parts are engraved for comparison against the band's PDFs; the catalog
     // keeps them as draft parts, out of players' part pickers.

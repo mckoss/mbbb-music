@@ -139,6 +139,11 @@ test('a draft build reads parts with copyist first and Audiveris only as the fal
   assert.equal(first.report.omr[0].flagged, 1);
   assert.ok(first.report.omr[0].notes.some((n) => /^Read by copyist .* 1 bar it was unsure of \(2\)/.test(n)));
 
+  // Each PDF's footer names the reader its notes came from.
+  const { pdfPageText } = await import('../src/omr/pdf-text.js');
+  const footer = async (r, kind) => (await pdfPageText(r.outputs.find((o) => o.kind === kind && /\.pdf$/.test(o.name)).path)).flatMap((pg) => pg.items.map((t) => t.text)).join(' ').match(/from band PDFs \([^)]*\)/)?.[0];
+  assert.equal(await footer(first, 'part'), 'from band PDFs (copyist)');
+
   // Unchanged PDF: the reading is reused, nothing runs.
   await build(2, { COPYIST_BIN: good.bin });
   assert.equal(good.runs(), 1);
@@ -149,6 +154,7 @@ test('a draft build reads parts with copyist first and Audiveris only as the fal
   assert.equal(audCount(), 1);
   assert.equal(third.report.omr[0].reader, 'audiveris');
   assert.ok(third.report.omr[0].notes.some((n) => /copyist was not used because it could not read this PDF \(it has no staves/.test(n)));
+  assert.equal(await footer(third, 'part'), 'from band PDFs (Audiveris)');
 
   // The admin override: Audiveris only, copyist never asked.
   const fourth = await build(4, { COPYIST_BIN: good.bin }, { reader: 'audiveris', force: true });
