@@ -23,6 +23,8 @@
     origin: Origin;
     modified: string | null;
     current: boolean;
+    /** Set on a "read as" transposition: the instrument it is written for. */
+    readingFor?: string;
   }
   const data = $derived(page.data as {
     slug: string;
@@ -64,7 +66,7 @@
   const drumKind = (d: VDoc) => DRUM_KINDS.find(([re]) => re.test(d.name ?? ''))?.[1] ?? '';
   const partName = (d: VDoc) => {
     const kind = d.instrumentSlug === 'drums' ? drumKind(d) : '';
-    return `${d.instrument ?? d.instrumentSlug}${kind ? ` — ${kind}` : ''}${d.partNumbers.length ? ` ${d.partNumbers.join(' & ')}` : ''}`;
+    return `${d.instrument ?? d.instrumentSlug}${kind ? ` — ${kind}` : ''}${d.partNumbers.length ? ` ${d.partNumbers.join(' & ')}` : ''}${d.readingFor ? ` — read for ${d.readingFor}` : ''}`;
   };
   // A PDF in the scores bucket is either the full score or a generated part for
   // an instrument off the core roster (piccolo, xylophone) — name it as such.
@@ -203,7 +205,7 @@
     }
   });
   const describe = (p: VDoc) =>
-    `${ORIGIN_LABEL[p.origin]} · ${p.format === 'lyre' ? 'Lyre' : 'Letter'}${p.partNumbers.length ? ` · part ${p.partNumbers.join(' & ')}` : ''}${p.current ? '' : ' (older version)'}`;
+    `${ORIGIN_LABEL[p.origin]}${p.readingFor ? ` read for ${p.readingFor}` : ''} · ${p.format === 'lyre' ? 'Lyre' : 'Letter'}${p.partNumbers.length ? ` · part ${p.partNumbers.join(' & ')}` : ''}${p.current ? '' : ' (older version)'}`;
   const choices = $derived(instrument === SCORE ? data.scores : data.parts.filter((p) => p.instrumentSlug === instrument));
   // Three panes; an empty value hides a pane.
   let panes = $state<string[]>(['', '', '']);
@@ -213,8 +215,13 @@
     // LilyPond (Letter preferred) — whichever exist, in that order.
     if (panesFor === instrument) return;
     panesFor = instrument;
-    const pick = (o: Origin) => choices.find((p) => p.origin === o && p.format === 'letter') ?? choices.find((p) => p.origin === o);
+    const plain = choices.filter((p) => !p.readingFor);
+    const pick = (o: Origin) => plain.find((p) => p.origin === o && p.format === 'letter') ?? plain.find((p) => p.origin === o);
     const picked = (['original', 'musescore', 'lilypond', 'draft'] as Origin[]).map(pick).filter(Boolean) as VDoc[];
+    // A part with a "read as" version shows it last: e.g. original alto sax,
+    // its draft, and the draft read for trumpet.
+    const reading = choices.find((p) => p.readingFor && p.format === 'letter') ?? choices.find((p) => p.readingFor);
+    if (reading) picked.splice(Math.min(picked.length, 2), 0, reading);
     panes = [0, 1, 2].map((i) => picked[i]?.sha ?? '');
   });
   const shown = $derived(panes.filter(Boolean));

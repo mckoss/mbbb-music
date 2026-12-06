@@ -6,6 +6,7 @@ import { error } from '@sveltejs/kit';
 
 import { getCatalog } from '$lib/server/library';
 import { readState } from '$lib/server/lilypond-store';
+import { instrumentLabel } from '../../../../sync/instruments.js';
 import type { MaskedItem } from '$lib/types';
 
 /** Where a file came from. */
@@ -50,10 +51,18 @@ export function load({ params }) {
     current,
   });
 
-  // Every PDF part: what players see now, then what a generated version masks.
+  const label = (slug: string) => instrumentLabel(slug) ?? slug;
+  // Every PDF part: what players see now, then what a generated version masks,
+  // the parts engraved from an OMR draft, and the "read as" transpositions
+  // (listed under the part they read, e.g. alto sax read for trumpet).
   const parts = [
     ...tune.parts.map((p) => doc(p as AnyAsset, true)),
     ...masked.filter((m) => m.bucket === 'parts' && m.instrumentSlug).map((m) => doc(m as AnyAsset, false)),
+    ...(tune.draftParts ?? []).map((p) => doc(p as AnyAsset, true)),
+    ...(tune.transpositions ?? []).map((x) => ({
+      ...doc({ ...x, instrumentSlug: x.from, instrument: label(x.from) } as AnyAsset, true),
+      readingFor: label(x.to),
+    })),
   ];
   const scores = [
     ...tune.scores.map((s) => doc(s as AnyAsset, true)),
