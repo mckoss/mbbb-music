@@ -5,7 +5,7 @@
 // and the \score block around the staves.
 
 import { parseConverted } from './lyparse.js';
-import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName } from './fixups.js';
+import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
 import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
 
@@ -131,7 +131,7 @@ export function partSlug(partName, index) {
  * @returns {SongSources}
  */
 export function planSong(converted, parts) {
-  const fixed = flatNames(mergeRests(layoutBreaks(keyNone(converted))));
+  const fixed = cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(converted)))));
   const p = parseConverted(fixed);
   if (!p.music) throw new Error('musicxml2ly output has no \\score music');
 
@@ -181,7 +181,7 @@ function headerBlock(title, fields, extra = {}) {
 }
 
 function preamble(staffSize) {
-  return `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"\n#(set-global-staff-size ${staffSize})`;
+  return `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"\n#(set-global-staff-size ${staffSize})\n${CUE_LAYOUT_DEF}`;
 }
 
 /**
@@ -234,7 +234,7 @@ export function midiLy(src) {
   // articulation, so the band MP3 swings like MuseScore's playback.
   const swing = src.swing ? `\\applySwing ${src.swing.unit} #'(${src.swing.first} ${src.swing.second}) ` : '';
   return [
-    `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"${src.swing ? '\n\\include "swing.ly"' : ''}`,
+    `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"${src.swing ? '\n\\include "swing.ly"' : ''}\n${CUE_MIDI_DEF}`,
     src.music,
     `\\score {\n  \\articulate ${swing}\\unfoldRepeats ${src.fullMusic}\n  \\midi {\n    ${src.tempo ?? ''}\n    \\context { \\Score midiChannelMapping = #'instrument }\n  }\n}`,
   ].join('\n\n');
