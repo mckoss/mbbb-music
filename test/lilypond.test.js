@@ -346,3 +346,67 @@ test('LilyPond sources leave titles to the app stamp', () => {
   assert.match(partLy(src, src.parts[0], 'S', 'letter'), /top-margin = 1\.0\\in/);
   assert.match(partLy(src, src.parts[0], 'S', 'lyre'), /top-margin = 0\.5\\in/);
 });
+
+test('markCues tags cue notes with the cue notehead colour, and only them', async () => {
+  const { markCues, CUE_COLOR } = await import('../src/lilypond/musicxml.js');
+  const xml = [
+    '<note><cue/><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>up</stem><beam number="1">begin</beam></note>',
+    '<note><cue/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notehead color="#FF0000" filled="yes">x</notehead></note>',
+    '<note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><tied type="start"/></notations></note>',
+    '<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>',
+  ].join('');
+  const out = markCues(xml);
+  const notes = [...out.matchAll(/<note>[\s\S]*?<\/note>/g)].map((m) => m[0]);
+  assert.match(notes[0], new RegExp(`</stem><notehead color="${CUE_COLOR}">normal</notehead><beam`));
+  assert.match(notes[1], new RegExp(`<notehead color="${CUE_COLOR}" filled="yes">x</notehead>`));
+  assert.match(notes[2], new RegExp(`<notehead color="${CUE_COLOR}">normal</notehead><notations>`));
+  assert.doesNotMatch(notes[3], /notehead/);
+});
+
+test('cueNotes turns the cue colour tag into \\mbbbCue after any stem command', async () => {
+  const { cueNotes } = await import('../src/lilypond/fixups.js');
+  const ly = String.raw`f'4 \once \override
+    NoteHead.color = #(rgb-color 0.046875 0.046875
+    0.046875) \stemUp g'8 [ \once \override NoteHead.color = #(rgb-color 0.046875 0.046875 0.046875) a'8 ]
+    \once \override NoteHead.color = #(rgb-color 1.0 0.0 0.0) b'4`;
+  assert.equal(
+    cueNotes(ly),
+    String.raw`f'4 \stemUp \mbbbCue g'8 [ \mbbbCue a'8 ]
+    \once \override NoteHead.color = #(rgb-color 1.0 0.0 0.0) b'4`,
+  );
+});
+
+test('drumify writes a staff-positioned rest as a plain rest', () => {
+  const out = drumify(String.raw`PartPTwoVoiceOne = { c''4 c''2 \rest f'4 | c''1*3/4 \rest }`, { c5: 38, f4: 36 });
+  assert.match(out, /acousticsnare4 r2 bassdrum4 \| r1\*3\/4 \}/);
+});
+
+test('cue notes print small and stay out of the MIDI', { skip: !hasLilypond && 'LilyPond not installed' }, async () => {
+  const { markCues } = await import('../src/lilypond/musicxml.js');
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-ly-cue-'));
+  // Bar 1: a real C, then a cue D, a cue grace E before a cue chord F+A.
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0"><part-list>
+  <score-part id="P1"><part-name>Alto Saxophone</part-name><score-instrument id="P1-I1"><instrument-name>Alto Saxophone</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>66</midi-program></midi-instrument></score-part>
+</part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+  <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+  <note><cue/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>up</stem></note>
+  <note><grace slash="yes"/><cue/><pitch><step>E</step><octave>5</octave></pitch><type>eighth</type><stem>up</stem></note>
+  <note><cue/><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><type>half</type><stem>up</stem></note>
+  <note><chord/><cue/><pitch><step>A</step><octave>5</octave></pitch><duration>2</duration><type>half</type><stem>up</stem></note></measure>
+<measure number="2"><note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>
+</score-partwise>`;
+  writeFileSync(join(dir, 's.musicxml'), markCues(xml));
+  execFileSync('musicxml2ly', ['--absolute', '--midi', '-o', join(dir, 'c.ly'), join(dir, 's.musicxml')], { stdio: 'ignore' });
+  const src = planSong(readFileSync(join(dir, 'c.ly'), 'utf8'), readParts(xml));
+  assert.doesNotMatch(src.music, /rgb-color/, 'every cue tag was rewritten');
+  writeFileSync(join(dir, 'part.ly'), partLy(src, src.parts[0], 'Test', 'letter'));
+  writeFileSync(join(dir, 'band.ly'), midiLy(src));
+  execFileSync('lilypond', ['-o', 'part', 'part.ly'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('lilypond', ['-o', 'band', 'band.ly'], { cwd: dir, stdio: 'ignore' });
+  assert.ok(existsSync(join(dir, 'part.pdf')));
+  const played = parseMidi(readFileSync(join(dir, 'band.midi'))).tracks.flatMap((t) => t.notes.map((n) => n.note));
+  assert.deepEqual(played.sort(), [72, 79], 'only the real C and G sound');
+});

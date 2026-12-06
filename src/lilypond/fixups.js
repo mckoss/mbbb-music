@@ -18,8 +18,33 @@
 //   6. mergeRests    — join back-to-back whole-bar rests (R1*2 | R1*3 → R1*5)
 //                      that musicxml2ly split at MuseScore's page breaks, so a
 //                      part prints one "9" rest instead of "2 · 3 · 4".
+//   7. cueNotes      — cue notes (tagged with musicxml.CUE_COLOR before
+//                      conversion) become `\mbbbCue <note>`: small in scores
+//                      and parts, silent in the MIDI (see generate.js).
 
 import { matchClose } from './lyparse.js';
+
+/**
+ * Rule 7. musicxml2ly writes the cue tag as a notehead-colour override before
+ * the note, possibly wrapped across lines and possibly followed by a stem
+ * direction. `\mbbbCue` is a music function of the next music expression, so it
+ * goes after any stem command, directly before the note, rest or chord.
+ */
+export function cueNotes(ly) {
+  const n = String.raw`0\.046875`;
+  const tag = new RegExp(
+    String.raw`\\once\s+\\override\s+NoteHead\.color\s*=\s*#\(\s*rgb-color\s+${n}\s+${n}\s+${n}\s*\)` +
+      String.raw`((?:\s*\\stem(?:Up|Down|Neutral)\b)*)\s*`,
+    'g',
+  );
+  return ly.replace(tag, (_, stems) => `${stems.trim() ? `${stems.trim()} ` : ''}\\mbbbCue `);
+}
+
+/** Printed cue notes: the whole note event (head, stem, flag, dots) small. */
+export const CUE_LAYOUT_DEF = String.raw`mbbbCue = #(define-music-function (m) (ly:music?) #{ \once \set fontSize = #-4 #m #})`;
+
+/** Played music: a cue note is replaced by a silent skip of the same length. */
+export const CUE_MIDI_DEF = String.raw`mbbbCue = #(define-music-function (m) (ly:music?) (skip-of-length m))`;
 
 /** Rule 1. */
 export function keyNone(ly) {
@@ -183,6 +208,14 @@ export function drumify(varText, drumMap, family = 'kit') {
     }
     const prev = i === 0 ? ' ' : body[i - 1];
     if (/[a-g]/.test(c) && /[\s<{(\[~]/.test(prev)) {
+      // A rest written at a staff position (`c''2 \rest`) has no drum name;
+      // drummode only takes a plain rest.
+      const rest = body.slice(i).match(/^[a-g](?:isis|eses|is|es)?[',]*(\d+\.*(?:\*\d+(?:\/\d+)?)?)?\s*\\rest(?![A-Za-z])/);
+      if (rest) {
+        out += `r${rest[1] ?? ''}`;
+        i += rest[0].length;
+        continue;
+      }
       const m = body.slice(i).match(/^([a-g])(?:isis|eses|is|es)?([',]*)(?![A-Za-z])/);
       if (m) {
         out += drumFor(positionOf(m[1], m[2]));

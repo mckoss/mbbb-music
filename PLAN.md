@@ -187,7 +187,11 @@ comparison above: pitch sequence per part, then rhythm of matched notes.
      out as pitched notes or silent in MIDI; the timing of the notes that do come
      through is exact.
   3. Cue notes: print small and silent (musicxml2ly makes them full size and
-     audible).
+     audible). *Done v1.72.1:* cue notes are tagged with a notehead colour in
+     the MusicXML before conversion (the one fact musicxml2ly carries through)
+     and become `\mbbbCue`: small in scores and parts, a silent skip in the
+     MIDI. A cue chord prints as its first note. Drum-staff rests written at a
+     staff position also convert now (they stopped a song from compiling).
   4. Title from the catalog, not the MusicXML (scores often say "Untitled
      score"); flat sign in instrument names ("B♭") is dropped.
 - MuseScore 4.6+ files need MuseScore 4.7.x to open (now in the Railway image).

@@ -114,3 +114,48 @@ export function readSwing(xml) {
   }
   return null;
 }
+
+/**
+ * Notehead colour that tags cue notes for the cue fixup. musicxml2ly ignores
+ * MusicXML's <cue/> (cue notes come out full size and audible) but keeps a
+ * notehead colour as `\once \override NoteHead.color = #(rgb-color …)` right
+ * before the note, so the colour carries the "this is a cue" fact through to
+ * the LilyPond text, where fixups.cueNotes rewrites it. 0x0C/256 = 0.046875.
+ */
+export const CUE_COLOR = '#0C0C0C';
+
+// MusicXML's <note> child order after <type>/<dot>: …, stem, notehead, …, staff,
+// beam, notations, lyric, play. A new <notehead> goes after <stem> when there is
+// one, else before the first element that must follow it.
+const AFTER_NOTEHEAD = /<(?:notehead-text|staff|beam|notations|lyric|play|listen)\b/;
+
+/**
+ * Tag every cue note (`<cue/>`) with CUE_COLOR on its notehead. musicxml2ly
+ * drops notehead colour on chord notes, so a cue chord is reduced to its first
+ * note (the other `<chord/>` cue notes are removed); cues are a hint to the
+ * player, and cue chords are rare.
+ *
+ * @param {string} xml  A MusicXML score-partwise document.
+ * @returns {string}
+ */
+export function markCues(xml) {
+  return xml.replace(/<note\b[\s\S]*?<\/note>\s*/g, (note) => {
+    if (!/<cue\s*\/>/.test(note)) return note;
+    if (/<chord\s*\/>/.test(note)) return '';
+    if (/<notehead\b/.test(note)) {
+      return note.replace(/<notehead\b([^>]*?)(\/?)>/, (_, attrs, selfClose) => {
+        const rest = attrs.replace(/\s+color="[^"]*"/, '');
+        return `<notehead color="${CUE_COLOR}"${rest}${selfClose}>`;
+      });
+    }
+    const tag = `<notehead color="${CUE_COLOR}">normal</notehead>`;
+    const stemEnd = note.match(/<stem\b[^>]*>[\s\S]*?<\/stem>|<stem\b[^>]*\/>/);
+    if (stemEnd) {
+      const at = stemEnd.index + stemEnd[0].length;
+      return note.slice(0, at) + tag + note.slice(at);
+    }
+    const next = note.match(AFTER_NOTEHEAD);
+    const at = next ? next.index : note.lastIndexOf('</note>');
+    return note.slice(0, at) + tag + note.slice(at);
+  });
+}

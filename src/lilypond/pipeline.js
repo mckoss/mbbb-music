@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { resolveMscore, runMscore } from '../scores/musescore.js';
-import { readParts, readTitle, readSwing } from './musicxml.js';
+import { readParts, readTitle, readSwing, markCues } from './musicxml.js';
 import { planSong, fullScoreLy, partLy, midiLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
 import { stampCorners } from '../scores/stamp.js';
 import { parseMidi, compareMidi } from './midi.js';
@@ -210,8 +210,11 @@ export async function renderMusicXml(opts) {
 
   // musicxml2ly (absolute pitches, so drum notes map by staff position).
   log('Converting MusicXML to LilyPond');
+  // Cue notes are tagged first: musicxml2ly would otherwise drop the fact.
+  const markedPath = join(workDir, 'marked.musicxml');
+  await writeFile(markedPath, markCues(xml));
   const convertedPath = join(workDir, 'converted.ly');
-  await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, xmlPath]);
+  await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
   const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts), swing: readSwing(xml) };
   log(`Planned ${src.parts.length} parts${src.swing ? ` (swing ${src.swing.first}:${src.swing.second})` : ''}`);
 
