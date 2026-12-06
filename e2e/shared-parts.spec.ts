@@ -7,6 +7,13 @@ import { test, expect } from '@playwright/test';
 // file for the same reason.)
 test.describe.configure({ mode: 'serial' });
 
+// These tests check what the server serves after a correction. The offline
+// service worker answers a page it has seen before from its cache first
+// (stale-while-revalidate), so a revisit could show the pre-correction page —
+// in CI, once the worker had taken control, "an admin can correct where an
+// instrument lands" kept seeing page 4 after the correction was cleared.
+test.use({ serviceWorkers: 'block' });
+
 /**
  * Wait for the score overlay to hydrate before driving one of its controls.
  *
