@@ -192,8 +192,8 @@ overlay offers it as "Read as" (`?as=trumpet`; `transpositionsFor` in
 A rebuild replaces the song's previous LilyPond output (one copy per generated
 file; no generation history). Files a generated part masks — the band's own
 Drive PDFs, or MuseScore-built parts — are never dropped: players see them in
-every part picker after the current part — labelled "band original" for the
-band's own PDFs and "older version" for superseded app-built parts (`olderTag`
+every part picker after the current part — labelled "original PDF" for the
+band's own Drive PDFs and "older version" for superseded app-built parts (`olderTag`
 in `src/lib/format.ts`)
 (`partsForFormat(..., { withOlder: true })` in `src/lib/resolve.ts`), while
 packets and downloads keep only current files. Each song's page under the
@@ -228,7 +228,7 @@ to original | draft | "read as" transposition). After review an admin presses
 **Publish to players** there: the whole song's build is marked `published` in
 `data/lilypond/state.json`, its outputs become the ordinary `lilypond` source and
 replace the band's PDFs like any LilyPond build (originals stay in pickers as
-"band original"). **Unpublish** reverts it to a draft; a rebuild always lands as
+"original PDF"). **Unpublish** reverts it to a draft; a rebuild always lands as
 an unpublished draft, and rebuilds read the band's PDFs (masked ones included),
 never the app's own output. OMR misreads (a wrong bar length, a missed line) are
 listed in the report.
