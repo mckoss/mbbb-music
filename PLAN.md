@@ -301,6 +301,78 @@ or half that with the Batch API.
   beside the current library folders.
 - Monthly cap for API spending on the OMR step.
 
+## Backlog: Split the Music Engine From the Band App?
+
+*Status: discussion only, nothing decided (2026-12).* The repository holds two
+products. One is the **music engine**: MuseScore/OMR/AI → MusicXML → LilyPond →
+PDFs, MIDI and MP3, with the build cache, fidelity check, derived parts and
+practice mixes. The other is the **band app**: library, practice and perform
+views, gigs, RSVPs, members and packets. Should the engine move out and be
+imported as a library?
+
+**Where the seam already is.** The engine is `src/lilypond`, `src/omr` and
+`src/scores` (about 5,100 lines). It is plain JS, uses no SvelteKit, and imports
+only two app helpers (`src/sync/instruments.js`, `src/sync/slugify.js`). The app
+reaches it through a few adapters in `src/lib/server`: `lilypond-runner` (queue,
+abort, history), `lilypond-store` (state, CAS), `build-cache`, `practice-mix`,
+`render` and `library`. The leaks run the other way. `catalog-entries.js` turns
+outputs into app catalog records, the runner knows engine log wording (and
+`build-progress.ts` parses it), and the engine's report shape is the history
+schema.
+
+**Reasons to split**
+- **Deploys kill builds.** The engine runs in the web process, so every app
+  deploy stops a running build. Hell's AI build was lost this way. This is a
+  *process* problem, and a separate worker service fixes it with or without a
+  separate repo.
+- **The scores repository (Phase 3)** wants the engine in its CI: compile a
+  changed song and run the MIDI check on every PR. That needs the engine as an
+  installable package, not a SvelteKit app.
+- **Image weight and risk.** MuseScore, Xvfb, LilyPond, fluidsynth, Audiveris
+  and Java are in the web image. They make app deploys slow and put a crash in a
+  native tool in the same process as players' requests.
+- **Clearer change control.** Engine changes need cache `RECIPES` bumps,
+  fixture songs and cost awareness (AI). App changes need e2e and tablet checks.
+  Different reviews suit them.
+- **Reuse.** Another band could run the engine without this app's members and
+  gigs.
+
+**Reasons not to (yet)**
+- **One person, one deploy.** A separate repo means two PRs, a version pin to
+  bump, and a lockstep problem for every change that crosses the seam. Most
+  recent work did: report fields shown in the history, progress log wording,
+  "Read as" transpositions.
+- **The interface is still moving.** The report, outputs and draft/publish
+  shapes change most releases. Freezing them as a package API now adds friction
+  without stability.
+- **Nothing else consumes it today.** The scores repo and CI don't exist yet.
+
+**Proposed path (cheapest first, each step useful alone)**
+1. **Enforce the boundary in place.** Move the engine to `packages/engine`
+   (npm workspace, same repo), with its own `package.json`, tests and README.
+   Move `instruments`/`slugify` into it. Move `catalog-entries.js` out to the
+   app's adapter. Add a test that fails if engine code imports from `src/`.
+   Replace log-line parsing with structured progress events
+   (`{ stage, part, page, pages, aiChanges }`) that the engine emits and the
+   panel renders.
+2. **Separate the process.** Run builds in a Railway worker service built from
+   the engine's own Dockerfile (the heavy tools move out of the web image). It
+   shares the data volume, or talks over CAS + a small job API. The web app
+   queues jobs and reads progress. App deploys no longer stop builds, and the
+   AI page cache stays as a backstop.
+3. **Extract the repository** only when a second consumer is real (the scores
+   repo CI, or another band). Publish the workspace package as is (public
+   repo, no music) and pin an exact version in the app (Dependencies rules).
+   Engine and app versions are then independent semvers.
+
+**Questions for Mike**
+- Is losing a running build on deploy painful enough to do step 2 soon? It
+  costs a second Railway service.
+- Is the private scores repo (Phase 3) still planned? It is the main reason for
+  step 3.
+- Would the engine be offered to other bands? That decides whether its API
+  needs docs and stability promises.
+
 ## Design Notes Borrowed From manga-maker
 
 - An inputs snapshot on every version (upstream version ids or content hashes)
