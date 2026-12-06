@@ -110,3 +110,10 @@ test('selectPdfParts reads the band PDFs a published draft masks, not its own ou
   };
   assert.deepEqual(selectPdfParts(tune).map((p) => p.sha256), ['band']);
 });
+
+test('prepPart drops OMR lyrics (misread text on an instrument part)', () => {
+  const xml = '<part id="P1"><measure number="1"><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type><lyric number="1"><syllabic>single</syllabic><text>rit.</text></lyric></note></measure></part>';
+  const p = prepPart(xml, { id: 'P1', name: 'Flute', instrumentSlug: 'flute' });
+  assert.doesNotMatch(p.measures.join(''), /<lyric/);
+  assert.match(p.measures.join(''), /<step>C<\/step>/);
+});
