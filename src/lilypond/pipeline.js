@@ -60,7 +60,9 @@ export function sourceNote(lilypondVersion, source) {
  */
 export async function stampOutput(path, { title, part, format, date, note }) {
   if (format === 'lyre') {
-    await stampCorners(path, { header: `${title} - ${part}`, date, note, datePosition: 'bottomRight', trim: LYRE_TRIM });
+    // 13 pt, 10 pt down: LilyPond keeps the first system (marks and ledger
+    // notes included) below the 0.5" band, so a larger line still clears it.
+    await stampCorners(path, { header: `${title} - ${part}`, headerSize: 13, topPad: 10, date, note, datePosition: 'bottomRight', trim: LYRE_TRIM });
   } else {
     await stampCorners(path, { title, header: part, headerSize: 10, titleSize: 17, date, note, datePosition: 'bottomRight' });
   }

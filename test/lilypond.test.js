@@ -541,3 +541,21 @@ test('a part with lyrics engraves (score and part keep their \\lyricsto text)', 
   execFileSync('lilypond', ['-o', 'part', 'part.ly'], { cwd: dir, stdio: 'ignore' });
   assert.ok(existsSync(join(dir, 'score.pdf')) && existsSync(join(dir, 'part.pdf')));
 });
+
+test('a long Lyre header shrinks to fit the card', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const { stampCorners } = await import('../src/scores/stamp.js');
+  const { pdfPageText } = await import('../src/omr/pdf-text.js');
+  const dir = mkdtempSync(join(tmpdir(), 'stamp-fit-'));
+  const path = join(dir, 'l.pdf');
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  writeFileSync(path, await doc.save());
+  const header = 'A Remarkably Long Song Title That Goes On And On - Alto Sax 1 for Trumpet Bb';
+  await stampCorners(path, { header, headerSize: 13, topPad: 10, trim: { width: 504, height: 396 } });
+  const item = (await pdfPageText(path))[0].items.find((i) => i.text.startsWith('A Remarkably'));
+  assert.ok(item, 'header printed');
+  const font = await (await PDFDocument.create()).embedFont('Helvetica-Bold');
+  assert.ok(font.widthOfTextAtSize(header, 13) > 504 - 36, 'the test header really is too long at 13 pt');
+  assert.ok(item.x >= 18 - 0.5);
+});
