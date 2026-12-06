@@ -26,7 +26,7 @@ export function load({ locals, params }) {
       seconds: e.startedAt && e.finishedAt ? Math.round((e.finishedAt - e.startedAt) / 1000) : null,
       by: user?.name || e.requestedBy || 'Unknown',
       status: e.status,
-      error: e.error,
+      error: e.status === 'stopped' ? `Stopped by ${e.stoppedBy ? (listUsers().find((u) => u.email === e.stoppedBy)?.name || e.stoppedBy) : 'an admin'}; the song kept its previous build.` : e.error,
       ai: e.aiUsage?.calls ? e.aiUsage : null,
       summary: e.files ? filesSummary(e.files.filter((f) => !f.reused)) : `${e.outputs} files`,
       reusedFiles: (e.files ?? []).filter((f) => f.reused).length,

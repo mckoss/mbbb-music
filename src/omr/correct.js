@@ -5,6 +5,8 @@
 // replaces anything; a bar that doesn't add up keeps the OMR reading and is
 // reported. Admin-only, and every call's tokens and cost are recorded.
 
+import { abortSignal, throwIfStopped } from '../lilypond/abort.js';
+import { hashOf, stepKey } from '../lilypond/build-cache.js';
 import { pdfPageText } from './pdf-text.js';
 import { renderPdfPages } from './pdf-image.js';
 import { normalizeDivisions, measureToCompact, compactToMeasure, parseCompact, barLength, barTicks, DIVISIONS } from './compact.js';
@@ -125,7 +127,7 @@ async function askModel(client, content) {
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content }],
   };
-  const msg = await client.beta.messages.stream(params).finalMessage();
+  const msg = await client.beta.messages.stream(params, { signal: abortSignal() }).finalMessage();
   if (msg.stop_reason === 'refusal') return { result: null, usage: msg.usage, stop: 'refusal' };
   if (msg.stop_reason === 'max_tokens') return { result: null, usage: msg.usage, stop: 'max_tokens' };
   const text = msg.content.find((b) => b.type === 'text')?.text ?? '';
@@ -171,20 +173,24 @@ export function validatePage(bars, { time, isFirstPage }) {
  * @param {(msg: string) => void} [opts.log]
  * @param {(delta: { calls: number, inputTokens: number, outputTokens: number, cost: number }) => void} [opts.onUsage]
  *   Called after every model call with that call's usage (live spend).
- * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number } }>}
+ * @param {{ get: (key: string) => Promise<any>, put: (key: string, value: any) => Promise<unknown> }} [opts.pageCache]
+ *   Keeps each page's usable answer, keyed by everything the model was shown, so a
+ *   build stopped part-way through a part does not pay for its finished pages again.
+ * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number }, reusedPages: number }>}
  */
 export async function correctPart(opts) {
   const log = opts.log ?? (() => {});
   const notes = [];
   const usage = { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
+  let reusedPages = 0;
   const partM = opts.xml.match(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/);
-  if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage };
+  if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage, reusedPages };
   const measures = normalizeDivisions([...partM[2].matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]));
   const pages = pagesOf(measures);
   const images = await renderPdfPages(opts.pdfPath);
   if (images.length !== pages.length) {
     notes.push(`AI skipped: OMR found ${pages.length} page(s) but the PDF has ${images.length}.`);
-    return { xml: opts.xml, notes, usage };
+    return { xml: opts.xml, notes, usage, reusedPages };
   }
   const firsts = pageFirstBars(await pdfPageText(opts.pdfPath));
 
@@ -203,33 +209,45 @@ export async function correctPart(opts) {
       const k = m.match(/<fifths>(-?\d+)<\/fifths>/);
       if (k) fifths = Number(k[1]);
     }
-    log(`${opts.partName}: AI checking page ${p + 1} of ${pages.length} of its PDF`);
+    throwIfStopped();
+    const content = pageMessage({
+      partName: opts.partName,
+      pageIndex: p,
+      pageCount: pages.length,
+      firstBar: firsts[p],
+      expectedCount,
+      time: startTime,
+      fifths: startFifths,
+      bars: origBars.map(measureToCompact),
+      png: images[p],
+    });
+    const pageKey = opts.pageCache ? stepKey('ai', 'page', hashOf(JSON.stringify(content))) : null;
+    const kept = pageKey ? await opts.pageCache.get(pageKey).catch(() => null) : null;
+    log(`${opts.partName}: AI checking page ${p + 1} of ${pages.length} of its PDF${kept ? ' (answer reused)' : ''}`);
+    /** @type {{ result: any, usage: any, stop: string }} */
     let call;
-    try {
-      call = await askModel(opts.client, pageMessage({
-        partName: opts.partName,
-        pageIndex: p,
-        pageCount: pages.length,
-        firstBar: firsts[p],
-        expectedCount,
-        time: startTime,
-        fifths: startFifths,
-        bars: origBars.map(measureToCompact),
-        png: images[p],
-      }));
+    if (kept) {
+      call = { result: kept.result, usage: null, stop: kept.stop };
+      reusedPages += 1;
+    } else try {
+      call = await askModel(opts.client, content);
+      if (pageKey && call.result && Array.isArray(call.result.bars)) await opts.pageCache.put(pageKey, { result: call.result, stop: call.stop });
     } catch (err) {
+      throwIfStopped();
       notes.push(`AI page ${p + 1}: request failed (${err instanceof Error ? err.message : err}); kept the OMR reading.`);
       out.push(...origBars);
       continue;
     }
-    const delta = {
-      calls: 1,
-      inputTokens: (call.usage?.input_tokens ?? 0) + (call.usage?.cache_read_input_tokens ?? 0) + (call.usage?.cache_creation_input_tokens ?? 0),
-      outputTokens: call.usage?.output_tokens ?? 0,
-      cost: usageCost(call.usage ?? {}),
-    };
-    for (const k of Object.keys(usage)) usage[k] += delta[k];
-    opts.onUsage?.(delta);
+    if (call.usage) {
+      const delta = {
+        calls: 1,
+        inputTokens: (call.usage?.input_tokens ?? 0) + (call.usage?.cache_read_input_tokens ?? 0) + (call.usage?.cache_creation_input_tokens ?? 0),
+        outputTokens: call.usage?.output_tokens ?? 0,
+        cost: usageCost(call.usage ?? {}),
+      };
+      for (const k of Object.keys(usage)) usage[k] += delta[k];
+      opts.onUsage?.(delta);
+    }
     if (!call.result || !Array.isArray(call.result.bars)) {
       notes.push(`AI page ${p + 1}: no usable answer (${call.stop}); kept the OMR reading.`);
       out.push(...origBars);
@@ -288,6 +306,7 @@ export async function correctPart(opts) {
     return compactToMeasure(item.original, item.text, { number: i + 1, fullBar: barTicks(t[0], t[1]), tiedFrom });
   });
   notes.push(`AI: ${usage.calls} call${usage.calls === 1 ? '' : 's'}, $${usage.cost.toFixed(2)}.`);
+  if (reusedPages) notes.push(`AI: ${reusedPages} page${reusedPages === 1 ? '' : 's'} reused from an earlier build (no charge).`);
   const body = `\n${rebuilt.join('\n')}\n`;
-  return { xml: opts.xml.replace(partM[0], `${partM[1]}${body}${partM[3]}`), notes, usage };
+  return { xml: opts.xml.replace(partM[0], `${partM[1]}${body}${partM[3]}`), notes, usage, reusedPages };
 }

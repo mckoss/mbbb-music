@@ -18,6 +18,8 @@
 // reported in `report.reused`.
 
 import { execFile } from 'node:child_process';
+
+import { abortSignal, throwIfStopped } from './abort.js';
 import { copyFile, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -144,7 +146,8 @@ export async function stampOutput(path, { title, part, format, date, note }) {
 export const PASS_THRESHOLD = 0.95;
 
 async function run(bin, args, opts = {}) {
-  return execFileP(bin, args, { maxBuffer: 64 * 1024 * 1024, timeout: opts.timeout ?? 10 * 60 * 1000, cwd: opts.cwd });
+  throwIfStopped();
+  return execFileP(bin, args, { maxBuffer: 64 * 1024 * 1024, timeout: opts.timeout ?? 10 * 60 * 1000, cwd: opts.cwd, signal: abortSignal() });
 }
 
 async function exists(p) {

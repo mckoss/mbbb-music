@@ -10,6 +10,8 @@
 // read one-line percussion staves.
 
 import { execFile } from 'node:child_process';
+
+import { abortSignal, BuildStopped, stopped, throwIfStopped } from '../lilypond/abort.js';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -29,10 +31,10 @@ export function omrTools(env = process.env) {
 
 /** Read the MusicXML document out of a compressed .mxl. */
 async function readMxl(tools, mxlPath) {
-  const { stdout: list } = await execFileP(tools.unzip, ['-Z1', mxlPath]);
+  const { stdout: list } = await execFileP(tools.unzip, ['-Z1', mxlPath], { signal: abortSignal() });
   const entry = list.split('\n').map((l) => l.trim()).find((l) => /\.(xml|musicxml)$/i.test(l) && !l.startsWith('META-INF/'));
   if (!entry) throw new Error('No MusicXML inside the OMR output');
-  const { stdout } = await execFileP(tools.unzip, ['-p', mxlPath, entry], { maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await execFileP(tools.unzip, ['-p', mxlPath, entry], { maxBuffer: 64 * 1024 * 1024, signal: abortSignal() });
   return stdout;
 }
 
@@ -47,8 +49,10 @@ async function omrPdf(tools, pdfPath, outDir) {
     await execFileP(tools.audiveris, ['-batch', '-export', '-output', outDir, '--', pdfPath], {
       timeout: 15 * 60 * 1000,
       maxBuffer: 64 * 1024 * 1024,
+      signal: abortSignal(),
     });
   } catch {
+    throwIfStopped();
     // Audiveris exits non-zero when some pages fail but may still export; the
     // .mxl check below decides.
   }
@@ -100,8 +104,10 @@ export async function buildFromPdfs(opts) {
   };
   let reusedReads = 0;
   let reusedAi = 0;
+  let reusedAiPages = 0;
 
   for (const [i, part] of opts.parts.entries()) {
+    throwIfStopped();
     const which = `Part ${i + 1} of ${opts.parts.length} — ${part.name}`;
     if (part.instrumentSlug === 'drums') {
       log(`${which}: skipped (drum parts can't be read yet)`);
@@ -153,7 +159,17 @@ export async function buildFromPdfs(opts) {
           notes.push(...c.notes);
           reusedAi += 1;
         } else {
-          const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log, onUsage: opts.ai.onUsage });
+          // Each page's answer is kept as it arrives, so a build stopped part-way
+          // through this part resumes at the next page without paying again.
+          const pageCache = {
+            get: async (/** @type {string} */ k) => {
+              const h = await lookup(k);
+              return h ? readJson(h) : null;
+            },
+            put: (/** @type {string} */ k, /** @type {unknown} */ v) => putJson(k, join(dir, `ai-page-${k.slice(-16)}.json`), v),
+          };
+          const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log, onUsage: opts.ai.onUsage, pageCache });
+          reusedAiPages += c.reusedPages;
           partXml = c.xml;
           notes.push(...c.notes);
           for (const k of Object.keys(ai)) ai[k] += c.usage[k];
@@ -164,6 +180,7 @@ export async function buildFromPdfs(opts) {
       prepped.push(p);
       omr.push({ part: part.name, bars: p.measures.length, notes });
     } catch (err) {
+      if (err instanceof BuildStopped || stopped()) throw new BuildStopped();
       omr.push({ part: part.name, failed: true, bars: 0, notes: [String(err instanceof Error ? err.message : err)] });
     }
   }
@@ -186,6 +203,7 @@ export async function buildFromPdfs(opts) {
   const read = omr.filter((o) => !o.skipped).length;
   if (reusedReads) reused.push(`Reading notes: ${reusedReads} of ${read} part PDFs reused — those PDFs have not changed, so OMR did not run on them.`);
   if (reusedAi) reused.push(`AI corrections: reused for ${reusedAi} part${reusedAi === 1 ? '' : 's'} — PDF and reading unchanged, so no AI calls were made for ${reusedAi === 1 ? 'it' : 'them'}.`);
+  if (reusedAiPages) reused.push(`AI pages: ${reusedAiPages} page answer${reusedAiPages === 1 ? '' : 's'} reused from an earlier build that stopped part-way — not paid for again.`);
   const { outputs, report, midi } = await renderMusicXml({
     xmlPath,
     cache,

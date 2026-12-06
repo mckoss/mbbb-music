@@ -4,12 +4,13 @@
 //                          last build, and AI spend totals from the build history
 //   POST /admin/lilypond → { action: 'build', slugs, ai?, force? } | { action: 'build-all' } | { action: 'revert', slug }
 //                          | { action: 'publish', slug, published } (a PDF draft, to players or back)
+//                          | { action: 'stop', slug } (halt a queued or running build; the song keeps its last build)
 // A song with a MuseScore master is converted from it; a PDF-only song gets a
 // draft master read from its part PDFs by OMR (src/omr/pipeline.js).
 // The hook already restricts /admin/* to admins; we re-check defensively.
 import { error, json } from '@sveltejs/kit';
 
-import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert } from '$lib/server/lilypond-runner';
+import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert, stop } from '$lib/server/lilypond-runner';
 import { readState, setPublished } from '$lib/server/lilypond-store';
 import { listBuildHistory } from '$lib/server/build-history';
 import { summarizeAiSpend } from '$lib/ai-spend';
@@ -61,6 +62,11 @@ export async function POST({ locals, request }) {
   }
   if (body.action === 'build-all') {
     return json(enqueue(allConvertibleSlugs(), by));
+  }
+  if (body.action === 'stop') {
+    const slug = String(body.slug || '');
+    if (!slug) throw error(400, 'No song given');
+    return json({ stopped: stop(slug, by) });
   }
   if (body.action === 'revert') {
     const slug = String(body.slug || '');

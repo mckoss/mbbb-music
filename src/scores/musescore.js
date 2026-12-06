@@ -7,6 +7,8 @@
 // for server-side builds is intentionally out of scope for this CLI-only slice.
 
 import { execFile } from 'node:child_process';
+
+import { abortSignal, throwIfStopped } from '../lilypond/abort.js';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 
@@ -105,10 +107,11 @@ export async function runMscore(bin, args, { attempts = 10 } = {}) {
   let lastErr;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const { stdout } = await execFileP(bin, args, { maxBuffer: 256 * 1024 * 1024 });
+      const { stdout } = await execFileP(bin, args, { maxBuffer: 256 * 1024 * 1024, signal: abortSignal() });
       return stdout;
     } catch (err) {
       lastErr = err;
+      throwIfStopped();
       if (!isStartupCrash(err) || attempt === attempts) throw err;
       // else: transient Qt-startup abort — relaunch.
     }

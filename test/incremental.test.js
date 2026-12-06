@@ -301,3 +301,33 @@ test('a draft rebuild reuses the notes read from unchanged part PDFs', { skip: !
   await build(4, { force: true });
   assert.equal(runCount(), 5, 'force reads every PDF');
 });
+
+test('stopping a draft build kills the running OMR tool', { timeout: 60_000 }, async () => {
+  const { buildFromPdfs } = await import('../src/omr/pipeline.js');
+  const { withAbort, BuildStopped } = await import('../src/lilypond/abort.js');
+  const { PDFDocument } = await import('pdf-lib');
+  const dir = tmp('mbbb-omr-stop-');
+  // A stand-in Audiveris that would run for a minute.
+  const audiveris = join(dir, 'audiveris.sh');
+  writeFileSync(audiveris, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const pdfPath = join(dir, 'p.pdf');
+  writeFileSync(pdfPath, await doc.save());
+  const parts = [
+    { pdfPath, name: 'Trumpet', instrumentSlug: 'trumpet', key: 'bflat' },
+    { pdfPath, name: 'Tuba', instrumentSlug: 'tuba', key: 'bflat' },
+  ];
+  const ctrl = new AbortController();
+  const lines = [];
+  const started = Date.now();
+  setTimeout(() => ctrl.abort(), 500);
+  await assert.rejects(
+    withAbort(ctrl.signal, () =>
+      buildFromPdfs({ parts, songSlug: 's', title: 'S', workDir: join(dir, 'w'), env: { ...process.env, AUDIVERIS_BIN: audiveris }, log: (l) => lines.push(l) }),
+    ),
+    BuildStopped,
+  );
+  assert.ok(Date.now() - started < 10_000, 'stopped without waiting for the tool');
+  assert.ok(!lines.some((l) => /Part 2 of 2/.test(l)), 'the next part never started');
+});

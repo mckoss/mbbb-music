@@ -297,6 +297,20 @@ tracks }` in `state.json`. An AI draft made before the cache (no
 `musicxmlSha256`) is not re-read on rebuild: `refreshLegacyDraft` keeps its
 notes and PDFs and re-renders only its audio from the stored score `.ly`
 (`midiFromScoreLy`, `refreshAudioFromLy`); Full rebuild reads the PDFs again.
+The AI pass also keeps each page's usable answer as it arrives (`pageCache` in
+`correctPart`, keyed by everything the model was shown), so a build stopped or
+cut off part-way through a part resumes at the next page without paying again.
+
+**Stopping a build.** The progress panel's **Stop build** (or **Remove from
+queue**) posts `{ action: 'stop', slug }` to `/admin/lilypond` (`stop` in
+`lilypond-runner.ts`). Each job runs inside `withAbort` (`src/lilypond/abort.js`,
+AsyncLocalStorage): every external tool gets the job's `AbortSignal` (so Stop
+kills MuseScore, Audiveris, LilyPond, fluidsynth or lame mid-run), the AI request
+is cancelled, and the part / page loops call `throwIfStopped()`. A stopped job
+records nothing in `state.json` — the song keeps its previous build — and shows
+as **Stopped** in the Processing history. When you add a tool call or a long
+loop to a pipeline, pass `signal: abortSignal()` / call `throwIfStopped()`, and
+never swallow a stop in a catch (rethrow when `stopped()`).
 
 **Practice mixes** (`src/lilypond/mix.js`, `src/lib/server/practice-mix.ts`,
 `/api/practice-mix`): Practice mode's recording picker offers "<part> boosted"
