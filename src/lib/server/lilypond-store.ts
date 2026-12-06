@@ -18,6 +18,8 @@ export interface LilypondOutput {
   format?: string;
   part?: string;
   size?: number;
+  /** Another instrument's part transposed to be read on `to` (a "read as" option). */
+  transposition?: { from: string; to: string; partNumber: number | null };
 }
 
 export interface PartCheck {

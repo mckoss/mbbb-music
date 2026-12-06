@@ -5,7 +5,8 @@
 // State shape (data/lilypond/state.json):
 //   { songs: { [songSlug]: {
 //       title, builtAt, builtBy, masterSha256, origin?: 'mscz' | 'omr',
-//       outputs: [{ sha256, name, kind, format?, part?, size? }],
+//       outputs: [{ sha256, name, kind, format?, part?, size?,
+//                   transposition?: { from, to, partNumber } }],
 //       report: { parts, checks, passed, warnings, versions } } } }
 
 /** Source label for app-built LilyPond output (a generated, superseding source). */
@@ -55,6 +56,8 @@ export function lilypondEntries(state) {
         songTitleSlug: slug,
         songAssigned: true,
         modifiedTime: song.builtAt ?? null,
+        // A transposition is catalogued beside its source part, not as a part.
+        ...(o.transposition ? { transposition: { ...o.transposition, format: o.format ?? 'letter' } } : {}),
       };
     }
   }

@@ -179,7 +179,14 @@ the queue runs in the server (`src/lib/server/lilypond-runner.ts`) behind
 are stored in `data/cas`, recorded in the gitignored `data/lilypond/state.json`,
 and join the catalog as the generated source `lilypond`, which supersedes the
 song's MuseScore-built parts and band mix and masks replaced manual parts.
-Removing a build brings those back. Test against a throwaway data dir (an
+Removing a build brings those back. Builds also engrave **derived parts**
+(`src/lilypond/derive.js`): an E♭ alto horn part from each trombone when the
+song has no horn part of its own (a real `alto-horn` part), and a B♭ trumpet
+reading of each alto sax part. The trumpet reading is a *transposition*, not
+a part: its output carries `transposition: { from, to, partNumber }`, the
+catalog files it under `tune.transpositions` (never `parts`), and the score
+overlay offers it as "Read as" (`?as=trumpet`; `transpositionsFor` in
+`src/lib/resolve.ts`) in Score, Practice and Perform. Test against a throwaway data dir (an
 `MBBB_CONFIG_JSON` with its own `dataDir`), never the real library.
 
 A rebuild replaces the song's previous LilyPond output (one copy per generated
