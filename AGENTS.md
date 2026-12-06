@@ -144,9 +144,10 @@ Railway builds the root `Dockerfile` (it takes precedence over Railway's default
 builder). Every system tool the server needs is installed there, never by hand
 on a running service: Node 24, LilyPond (`lilypond`, `musicxml2ly`), MuseScore
 Studio 4.7.7 (the band's scores are saved by 4.6.x; older versions refuse to open
-them), Xvfb, `unzip`, and fluidsynth with the FluidR3 General MIDI soundfont
-plus `lame` (MIDI → MP3 for the LilyPond pipeline; `SOUNDFONT_PATH` points at
-the soundfont), and Audiveris 5.11 (OMR; bundles its own Java, needs
+them), Xvfb, `unzip`, and fluidsynth with the MuseScore_General sampled
+General MIDI sound set (Debian `musescore-general-soundfont`; a sound file only,
+no MuseScore program) plus `lame` (MIDI → MP3 for the LilyPond pipeline;
+`SOUNDFONT_PATH` points at the sound set, FluidR3 is the fallback), and Audiveris 5.11 (OMR; bundles its own Java, needs
 `libgtk-3-0t64` even headless; `AUDIVERIS_BIN`) with Tesseract English data in
 `/root/.config/AudiverisLtd/audiveris/tessdata`. MuseScore 4.7 needs an X display even for CLI exports,
 so `scripts/mscore-headless.sh` is installed as `/usr/local/bin/mscore`, runs it
@@ -169,7 +170,13 @@ MuseScore exports MusicXML (and a reference MIDI), `musicxml2ly --absolute
 drum sounds by family, accidentals in part names, MuseScore layout breaks), and
 `generate.js` writes one LilyPond source per output: full score (Letter), each
 part in Letter and Lyre, and a MIDI score (repeats unfolded, one channel per
-instrument) that fluidsynth + lame render to `<song>-band.mp3`. `midi.js`
+instrument) that fluidsynth + lame render to `<song>-band.mp3`. musicxml2ly
+drops the MusicXML's MIDI program, so `setMidiSound` (`MIDI_SOUND` in
+`generate.js`) gives every pitched staff its General MIDI instrument and stereo
+position — without it LilyPond plays piano; euphonium sounds as trombone, alto
+horn and mellophone as French horn. The render uses no chorus, a hall reverb,
+`lame -V0`, and peak-normalises to -1 dBFS (`fluidsynthArgs`, `wavPeak`,
+`lameArgs` in `pipeline.js`). `midi.js`
 compares LilyPond's MIDI with MuseScore's, part by part; a build "passes" when
 every pitched part matches at least 95% (drums compare timing only).
 
