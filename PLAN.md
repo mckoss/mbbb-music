@@ -222,6 +222,69 @@ which a second round should catch. Estimated API cost for the automated loop:
 about $1-1.50 per part (2-3 rounds), about $400-550 for the 30 PDF-only songs,
 or half that with the Batch API.
 
+### 1c. Vector PDF reading with copyist (2026-12)
+
+[copyist](https://github.com/fermata-music/copyist) (Rust, MIT/Apache-2.0, no
+model or server) reads the music straight out of a PDF a notation program wrote:
+the music font's glyphs, staff lines, stems and beams, not pixels. A scan is
+refused.
+
+**Library survey** (1,354 unique PDFs in the synced library, read-only):
+
+| Kind | PDFs |
+|---|---|
+| Notation-program PDF with a music font | 1,280 (95%): MuseScore 1,168, LilyPond 51, Finale 20, Sibelius 17, Dorico 1, unknown 23 |
+| Program-made, music font copyist doesn't list (mostly Finale's Broadway Copyist) | 50 |
+| Scan or image-based | 20 |
+| Missing from storage | 4 |
+
+52 of the 62 songs without a MuseScore master have at least one
+notation-program part PDF; 1 has only scans.
+
+**Trial:** 274 part PDFs (drums left out) from the 23 songs with both a
+MuseScore master and part PDFs. Each was scored per part against the master
+exported by MuseScore, bar by bar and note by note (pitch and length).
+- Some PDFs are another version of the arrangement than the master, so absolute
+  figures understate both readers; compare them with each other.
+- Audiveris (plus our printed-bar-number repair) ran on a random sample of 25
+  of those parts.
+
+| Reader | Parts | Notes matched | Parts ≥ 98% right | Bars with notes that match no master bar |
+|---|---|---|---|---|
+| copyist, review mode | 211 | 82.1% | 148 (70%) | 8.5% |
+| sample: copyist | 25 | 82.2% | 20 | 7.1% |
+| sample: Audiveris + bar repair | 25 | 86.8% | 12 | 16.7% |
+
+- **Speed:** copyist read all 274 PDFs in 45 s in total. Audiveris takes about
+  70 s per part.
+- **Where copyist is better:** it reads most parts essentially perfectly, with
+  half Audiveris's rate of wrong bars. It spells accidentals as printed and
+  carries them through the bar and over ties. It read the trombone bars whose
+  carried flat the AI pass had dropped exactly right.
+- **Where it fails:** it fails a whole part at a time, by misreading the bar
+  structure. Examples: a multi-bar rest's count read as a 42/44 time
+  signature; a part read in 1/4, collapsing a 77-bar part into 44 bars. Its
+  review mode flags such parts with many questions (about 7.6 per part where
+  the bar count is off, against 1.0 where it agrees). Audiveris keeps the bar
+  structure because our repair re-counts bars against the printed numbers.
+- **Declines:** its plain mode refuses a PDF if more than an eighth of its bars
+  don't add up (about 51 of 274). Review mode never refuses an engraved PDF,
+  only scans and unknown fonts; it flagged 1,714 bars in 256 PDFs.
+
+**Proposed use (not built):**
+1. Read each part PDF with copyist's review mode first.
+2. Keep its reading when its bar count agrees with the measure numbers printed
+   at system starts (`systemStartNumbers`) and it raises few questions.
+   Otherwise fall back to Audiveris + bar repair, as today.
+3. Run the AI pass only on the pages holding flagged bars, or on fallback
+   parts. Most engraved parts would then cost nothing.
+
+Integration means a Rust build of a pinned copyist release in the Dockerfile,
+or its WebAssembly build run from Node. Its MusicXML output enters at
+`omrPdf`, and everything after it is unchanged. copyist is weeks old with one
+main author, so pin an exact version. Upstream asks for PDFs it gets wrong, but
+the band's are copyrighted, so report failures by description only.
+
 ### Decision gate
 
 - **Adopt LilyPond rendering for `.mscz` songs** (pitched parts pass; rules 1-4
