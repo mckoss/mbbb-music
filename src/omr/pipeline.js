@@ -22,7 +22,7 @@ import { promisify } from 'node:util';
 import { pdfPageText } from './pdf-text.js';
 import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.js';
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
-import { correctPart } from './correct.js';
+import { AI_RECIPE, correctPart } from './correct.js';
 import { checkStructure, copyistAvailable, CopyistRefused, COPYIST_SNAPSHOT, readWithCopyist } from './copyist.js';
 import { renderMusicXml } from '../lilypond/pipeline.js';
 import { hashFile, hashOf, noCache, stepKey } from '../lilypond/build-cache.js';
@@ -205,8 +205,9 @@ export async function buildFromPdfs(opts) {
       /** @type {import('./correct.js').AiBarChange[]|undefined} */
       let aiChanges;
       if (opts.ai && ai) {
-        // The AI's corrections depend on the page images (the PDF) and the OMR reading.
-        const aiKey = stepKey('ai', pdfSha, hashOf(partXml));
+        // The AI's corrections depend on the page images (the PDF), the reading it
+        // checks, and how the model is asked (AI_RECIPE: model, effort, prompt …).
+        const aiKey = stepKey('ai', pdfSha, AI_RECIPE, hashOf(partXml));
         const aiHit = await lookup(aiKey);
         if (aiHit) {
           const c = await readJson(aiHit);
