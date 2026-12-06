@@ -283,6 +283,7 @@
       <a href="/library-status">Coverage</a>
       <a href="/library-status/files">Files</a>
       <a class="active" aria-current="page" href="/library-status/generated-scores">Generated</a>
+      {#if isAdmin}<a href="/admin/history">Processing history</a>{/if}
     </nav>
     <div class="title-row">
       <h2>Generated parts &amp; audio</h2>

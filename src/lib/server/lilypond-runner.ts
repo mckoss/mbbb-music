@@ -3,7 +3,7 @@
 // in-memory per process — fine for the single Railway instance; finished builds
 // are durable in data/lilypond/state.json.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import Anthropic from '@anthropic-ai/sdk';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,6 +16,8 @@ import { buildFromPdfs } from '../../omr/pipeline.js';
 import { selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
 import { recordBuild, removeBuild, storeBlob, type LilypondOutput } from './lilypond-store.js';
+import { saveBuildHistory } from './build-history.js';
+import { addUsage, emptyUsage, type AiUsage } from '$lib/ai-spend';
 
 export interface JobLine {
   t: number;
@@ -23,6 +25,8 @@ export interface JobLine {
 }
 
 export interface Job {
+  /** Also the build-history entry id. */
+  id: string;
   slug: string;
   title: string;
   requestedBy: string | null;
@@ -37,6 +41,8 @@ export interface Job {
   kind: 'mscz' | 'pdf';
   /** Run the AI correction pass (PDF-only songs; needs ANTHROPIC_API_KEY). */
   ai: boolean;
+  /** AI spend so far (live, updated after every model call); null without AI. */
+  aiUsage: AiUsage | null;
 }
 
 /** True when the server can run the AI correction pass. */
@@ -87,7 +93,9 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       continue;
     }
     if (jobs.some((j) => j.slug === slug && (j.status === 'queued' || j.status === 'running'))) continue;
+    const ai = Boolean(opts.ai) && c.kind === 'pdf' && aiAvailable();
     jobs.push({
+      id: randomUUID(),
       slug,
       title: c.tune.title,
       requestedBy,
@@ -100,7 +108,8 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       outputs: 0,
       passed: null,
       kind: c.kind,
-      ai: Boolean(opts.ai) && c.kind === 'pdf' && aiAvailable(),
+      ai,
+      aiUsage: ai ? emptyUsage() : null,
     });
     queued.push(slug);
   }
@@ -153,7 +162,15 @@ async function runJob(job: Job) {
             tempo: tune.tempo?.bpm ?? null,
             workDir: join(workDir, 'build'),
             // The SDK reads ANTHROPIC_API_KEY from the environment (Railway variable).
-            ai: job.ai ? { client: new Anthropic() } : null,
+            ai: job.ai
+              ? {
+                  client: new Anthropic(),
+                  onUsage: (delta: Partial<AiUsage>) => {
+                    job.aiUsage = addUsage(job.aiUsage ?? emptyUsage(), delta);
+                    saveBuildHistory({ id: job.id, aiUsage: job.aiUsage });
+                  },
+                }
+              : null,
             log: say,
           });
     say(`Storing ${outputs.length} files`);
@@ -185,6 +202,25 @@ async function runJob(job: Job) {
   }
 }
 
+function historyEntry(job: Job) {
+  return {
+    id: job.id,
+    slug: job.slug,
+    title: job.title,
+    kind: job.kind,
+    ai: job.ai,
+    requestedBy: job.requestedBy,
+    queuedAt: job.queuedAt,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    status: job.status === 'queued' ? ('running' as const) : job.status,
+    error: job.error,
+    outputs: job.outputs,
+    passed: job.passed,
+    aiUsage: job.aiUsage,
+  };
+}
+
 async function work() {
   if (working) return;
   working = true;
@@ -194,6 +230,7 @@ async function work() {
       if (!job) break;
       job.status = 'running';
       job.startedAt = Date.now();
+      saveBuildHistory(historyEntry(job));
       try {
         await runJob(job);
         job.status = 'done';
@@ -203,6 +240,7 @@ async function work() {
         job.lines.push({ t: Date.now(), msg: `Failed: ${job.error}` });
       }
       job.finishedAt = Date.now();
+      saveBuildHistory(historyEntry(job));
     }
   } finally {
     working = false;

@@ -208,7 +208,8 @@ for PDF-only songs) or remove the LilyPond output from it directly. While a buil
 runs, that page shows a progress panel above the buttons (what is building, a
 bar estimated from the job's log lines by `buildProgress` in
 `src/lib/build-progress.ts`, the current part / AI page, elapsed time, and the
-last few log lines); keep the log messages it parses ("Part i of n — X: reading the notes from its
+last few log lines); for AI builds, the live AI spend (`job.aiUsage`, fed by `correctPart`'s
+`onUsage` after every call) and this month's total; keep the log messages it parses ("Part i of n — X: reading the notes from its
 PDF", "X: AI checking page p of P of its PDF", "Engraving …") in step with it. LilyPond PDFs print no title block of their own: the same
 app-owned header and render-date stamp as MuseScore-built parts
 (`src/scores/stamp.js`, via `stampOutput` in `src/lilypond/pipeline.js`) is
@@ -250,6 +251,14 @@ the page's bars. Every returned bar is parsed and checked against the time
 signature (`validatePage`); valid pages replace the OMR bars, invalid bars keep
 the OMR reading, and each call's tokens and USD cost go into the build report.
 Tests stub the client (`stream(params).finalMessage()`); no test calls the API.
+
+**Processing history** (`/admin/history`, admin-only) lists every LilyPond build
+and Drive sync, newest first, with AI spend totals (this month, last 30 days,
+all time; `summarizeAiSpend` in `src/lib/ai-spend.ts`). Builds are recorded in
+the gitignored `data/lilypond/history.json` (`src/lib/server/build-history.ts`)
+when they start, after every AI call, and when they finish; the queue is in
+memory, so an entry a previous server process left "running" reads back as
+"interrupted" (a deploy cut it off) with the AI it had already spent.
 
 **Never hide a feature without saying why.** When an admin feature is off for a
 missing setting (a key, a tool, a config value), keep its control visible but

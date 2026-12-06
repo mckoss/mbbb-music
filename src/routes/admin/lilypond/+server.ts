@@ -1,6 +1,7 @@
 // Admin-only LilyPond pipeline control (PLAN.md decision 9: every file
 // conversion is started by an admin, enforced here on the server).
-//   GET  /admin/lilypond → { jobs, builds } — queue state and each song's last build
+//   GET  /admin/lilypond → { jobs, builds, aiAvailable, aiSpend } — queue state, each song's
+//                          last build, and AI spend totals from the build history
 //   POST /admin/lilypond → { action: 'build', slugs, ai? } | { action: 'build-all' } | { action: 'revert', slug }
 //                          | { action: 'publish', slug, published } (a PDF draft, to players or back)
 // A song with a MuseScore master is converted from it; a PDF-only song gets a
@@ -10,6 +11,8 @@ import { error, json } from '@sveltejs/kit';
 
 import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert } from '$lib/server/lilypond-runner';
 import { readState, setPublished } from '$lib/server/lilypond-store';
+import { listBuildHistory } from '$lib/server/build-history';
+import { summarizeAiSpend } from '$lib/ai-spend';
 
 function requireAdmin(locals: App.Locals) {
   if (locals.user?.role !== 'admin') throw error(403, 'Admins only');
@@ -42,7 +45,7 @@ function builds() {
 
 export function GET({ locals }) {
   requireAdmin(locals);
-  return json({ jobs: getJobs(), builds: builds(), aiAvailable: aiAvailable() });
+  return json({ jobs: getJobs(), builds: builds(), aiAvailable: aiAvailable(), aiSpend: summarizeAiSpend(listBuildHistory()) });
 }
 
 export async function POST({ locals, request }) {

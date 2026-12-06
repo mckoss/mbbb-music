@@ -7,6 +7,7 @@
   import { invalidateAll } from '$app/navigation';
   import { writeFetch } from '$lib/client-version';
   import { buildProgress, fmtElapsed } from '$lib/build-progress';
+  import { fmtUsd, type AiSpendSummary, type AiUsage } from '$lib/ai-spend';
 
   // One song's versions: every file grouped by origin (the band's originals, the
   // MuseScore master and MuseScore-built parts, LilyPond builds), a preview of
@@ -118,7 +119,9 @@
     ai?: boolean;
     queuedAt?: number;
     startedAt?: number | null;
+    aiUsage?: AiUsage | null;
   }
+  let aiSpend = $state<AiSpendSummary | null>(null);
   let job = $state<Job | null>(null);
   let aiAvailable = $state(false);
   let statusLoaded = $state(false);
@@ -145,6 +148,7 @@
           ? all.filter((j) => j !== job && (j.status === 'running' || (j.status === 'queued' && (j.queuedAt ?? 0) < (job?.queuedAt ?? 0)))).length
           : 0;
       aiAvailable = Boolean(d.aiAvailable);
+      aiSpend = d.aiSpend ?? null;
       statusLoaded = true;
       if (wasBusy && !(job?.status === 'queued' || job?.status === 'running')) await invalidateAll();
     } catch (err) {
@@ -307,6 +311,21 @@
               <strong>{progress.stage}</strong>
               {#if job.startedAt}<span class="muted"> · {fmtElapsed(now - job.startedAt)} elapsed</span>{/if}
             </p>
+            {#if job.ai}
+              <p class="bp-ai">
+                <strong>AI spent so far: {fmtUsd(job.aiUsage?.cost ?? 0)}</strong>
+                <span class="muted">
+                  · {job.aiUsage?.calls ?? 0} page{job.aiUsage?.calls === 1 ? '' : 's'} checked{job.aiUsage?.calls
+                    ? ` · about ${fmtUsd((job.aiUsage.cost ?? 0) / job.aiUsage.calls)} a page`
+                    : ''}
+                </span>
+                {#if aiSpend}
+                  <br /><span class="muted">
+                    All AI builds this month: {fmtUsd(aiSpend.thisMonth)} · <a href="/admin/history">Processing history</a>
+                  </span>
+                {/if}
+              </p>
+            {/if}
             <p class="bp-log-head">Recent steps</p>
             <ul class="bp-log">
               {#each job.lines.slice(-4) as line (line.t + line.msg)}
@@ -588,6 +607,14 @@
   }
   .bp-stage {
     margin: 8px 0 0;
+  }
+  .bp-ai {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--paper, #fff);
+    border: 1px solid var(--line);
+    font-size: 0.92rem;
   }
   .bp-log-head {
     margin: 8px 0 0;

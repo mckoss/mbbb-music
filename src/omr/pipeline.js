@@ -70,7 +70,8 @@ async function omrPdf(tools, pdfPath, outDir) {
  * @param {string} opts.title
  * @param {number|null} [opts.tempo]   Quarter-note BPM when the PDFs carry none.
  * @param {string} opts.workDir
- * @param {{ client: object }|null} [opts.ai]  Run the AI correction pass with this Anthropic client.
+ * @param {{ client: object, onUsage?: (delta: { calls: number, inputTokens: number, outputTokens: number, cost: number }) => void }|null} [opts.ai]
+ *   Run the AI correction pass with this Anthropic client; onUsage hears every call's usage.
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
  */
@@ -103,7 +104,7 @@ export async function buildFromPdfs(opts) {
       if (movements > 1) notes.unshift(`OMR split the PDF into ${movements} pieces; only the first was used.`);
       let partXml = fixed.xml;
       if (opts.ai && ai) {
-        const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log });
+        const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log, onUsage: opts.ai.onUsage });
         partXml = c.xml;
         notes.push(...c.notes);
         for (const k of Object.keys(ai)) ai[k] += c.usage[k];
