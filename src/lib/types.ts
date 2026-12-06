@@ -127,6 +127,7 @@ export interface Tune {
   hiddenParts?: CatalogPart[]; // reversible admin exclusions from player choices
   unclassified?: CatalogAsset[]; // shared charts whose notation needs review
   transpositions?: Transposition[]; // other-instrument readings of parts ("read as")
+  draftParts?: CatalogPart[]; // parts engraved from an OMR draft: admin compare only
 }
 
 export interface Instrument {

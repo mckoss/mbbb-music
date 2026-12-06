@@ -521,6 +521,8 @@ function dedupeParts(parts, pri) {
  * @property {Array<CatalogAsset & { from: string, to: string, partNumber: number|null, format: string, draft?: boolean }>} transpositions
  *   Another instrument's part transposed for reading (e.g. alto sax read on
  *   trumpet), offered beside its source part, never as a part.
+ * @property {CatalogPart[]} draftParts   Parts engraved from an OMR draft (admin
+ *   compare only; never in players' pickers).
  * @property {CatalogAsset[]} scores      Instrument-less true PDFs (full/band scores).
  * @property {CatalogAsset[]} notes       Google Docs/Sheets exported to PDF — viewable
  *                                        notes/chord sheets, never a printable score.
@@ -819,7 +821,7 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
   const getSong = (slug, title) => {
     let song = bySong.get(slug);
     if (!song) {
-      song = { slug, title, lastModified: null, parts: [], scores: [], notes: [], audio: [], musescore: [], images: [], files: [], unreachable: [], masked: [], hiddenParts: [], unclassified: [], transpositions: [] };
+      song = { slug, title, lastModified: null, parts: [], scores: [], notes: [], audio: [], musescore: [], images: [], files: [], unreachable: [], masked: [], hiddenParts: [], unclassified: [], transpositions: [], draftParts: [] };
       bySong.set(slug, song);
     }
     return song;
@@ -886,7 +888,10 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
           format: formatOf(e, { fromName: isGenerated }),
           _mtime: e.modifiedTime || '',
         };
-        if (e.hidden || e.hiddenInstruments?.includes(candidate)) {
+        // A part engraved from a PDF-only song's OMR draft: kept for admins to
+        // compare with the band's own PDFs, never offered to players.
+        if (e.sourceFolderLabel === 'lilypond-omr') song.draftParts.push(part);
+        else if (e.hidden || e.hiddenInstruments?.includes(candidate)) {
           song.hiddenParts.push({ ...part, hiddenGlobally: !!e.hidden });
         } else song.parts.push(part);
       }

@@ -434,3 +434,30 @@ test('musicxml2ly converts a bar with an odd typeless rest once fixed', { skip: 
   execFileSync('musicxml2ly', ['--absolute', '-o', join(dir, 'out.ly'), join(dir, 'in.musicxml')], { stdio: 'ignore' });
   assert.ok(existsSync(join(dir, 'out.ly')));
 });
+
+test('parts from an OMR draft are kept for comparison, out of players\' parts', () => {
+  const state = {
+    songs: {
+      song: {
+        title: 'Song',
+        origin: 'omr',
+        outputs: [
+          { sha256: 'd1', name: 'song-alto-sax-part1-letter.pdf', kind: 'part', format: 'letter' },
+          { sha256: 'd2', name: 'song-score-letter.pdf', kind: 'score', format: 'letter' },
+        ],
+      },
+    },
+  };
+  const base = { status: 'synced', songTitle: 'Song', songTitleSlug: 'song', sourceFolderLabel: 'scores', originalFolder: 'Song' };
+  const manifest = {
+    files: {
+      p1: { ...base, driveFileId: 'p1', sha256: 'p1', assetType: 'pdf', originalName: 'Song-Alto Sax 1.pdf' },
+      ...lilypondEntries(state),
+    },
+  };
+  const cat = buildCatalog(manifest, ['scores', 'lilypond-omr', LILYPOND_SOURCE], [], [], [LILYPOND_SOURCE]);
+  const song = cat.tunes.find((t) => t.slug === 'song');
+  assert.deepEqual(song.parts.map((p) => p.sha256), ['p1'], 'players see only the band part');
+  assert.deepEqual(song.draftParts.map((p) => [p.sha256, p.instrumentSlug, p.partNumber]), [['d1', 'alto-sax', 1]]);
+  assert.deepEqual(song.masked, [], 'a draft masks nothing');
+});
