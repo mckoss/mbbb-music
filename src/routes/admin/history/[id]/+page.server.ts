@@ -21,7 +21,7 @@ export function load({ locals, params }) {
       id: e.id,
       slug: e.slug,
       title: e.title,
-      what: e.kind === 'mix' ? 'Practice mix rendered from the song’s band MIDI' : buildWhat(e.kind, e.ai),
+      what: e.kind === 'mix' ? 'Practice mix rendered from the song’s band MIDI' : buildWhat(e.kind, e.ai, e.review),
       when: formatPacificDateTime(new Date(at).toISOString()),
       seconds: e.startedAt && e.finishedAt ? Math.round((e.finishedAt - e.startedAt) / 1000) : null,
       by: user?.name || e.requestedBy || 'Unknown',

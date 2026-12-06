@@ -67,6 +67,44 @@ function sanitize(text) {
  * @param {{ width: number, height: number }} [opts.trim]  Finished-card size in
  *   points, pinned to the sheet's top-left. Omit when the music fills the sheet.
  */
+/** The band's time zone: render dates use it when no viewer's zone is known. */
+export const DEFAULT_TIME_ZONE = 'America/Los_Angeles';
+
+/** `zone` if it is an IANA time zone this runtime knows, else null. */
+export function validTimeZone(zone) {
+  if (typeof zone !== 'string' || !zone || zone.length > 64) return null;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Render timestamp `YYYY-MM-DD HH:MM PST`, in the time zone of the person who
+ * started the build (their browser's zone), not the server's (UTC on Railway).
+ * Falls back to MBBB_TIME_ZONE, then the band's zone.
+ */
+export function renderStamp(d = new Date(), timeZone) {
+  const zone = validTimeZone(timeZone) ?? validTimeZone(process.env.MBBB_TIME_ZONE) ?? DEFAULT_TIME_ZONE;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'short',
+    })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
+}
+
 export async function stampCorners(
   pdfPath,
   { header, title, headerSize = HEADER_SIZE, titleSize = 16, topPad = TOP_PAD, date, note, datePosition = 'bottomRight', trim } = {},

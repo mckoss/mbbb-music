@@ -10,7 +10,7 @@
 // The hook already restricts /admin/* to admins; we re-check defensively.
 import { error, json } from '@sveltejs/kit';
 
-import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert, stop } from '$lib/server/lilypond-runner';
+import { aiAvailable, allConvertibleSlugs, enqueue, getJobs, revert, stop, validTimeZone } from '$lib/server/lilypond-runner';
 import { readState, setPublished } from '$lib/server/lilypond-store';
 import { listBuildHistory } from '$lib/server/build-history';
 import { summarizeAiSpend } from '$lib/ai-spend';
@@ -53,6 +53,8 @@ export function GET({ locals }) {
 export async function POST({ locals, request }) {
   requireAdmin(locals);
   const body = await request.json().catch(() => ({}));
+  // The admin's browser time zone, for the render date printed on built PDFs.
+  const timeZone = validTimeZone(body.timeZone);
   const by = locals.user?.email ?? null;
   if (body.action === 'build') {
     const slugs = Array.isArray(body.slugs) ? body.slugs.map(String).filter(Boolean) : [];
@@ -62,10 +64,10 @@ export async function POST({ locals, request }) {
     // body.reader: 'audiveris' (override: read the PDFs with Audiveris only) or 'auto'
     // (copyist first); omitted, the song keeps its last build's choice.
     const reader = body.reader === 'audiveris' ? 'audiveris' : body.reader === 'auto' ? 'auto' : undefined;
-    return json(enqueue(slugs, by, { ai: body.ai === true, force: body.force === true, ...(reader ? { reader } : {}) }));
+    return json(enqueue(slugs, by, { ai: body.ai === true, force: body.force === true, timeZone, ...(reader ? { reader } : {}) }));
   }
   if (body.action === 'build-all') {
-    return json(enqueue(allConvertibleSlugs(), by));
+    return json(enqueue(allConvertibleSlugs(), by, { timeZone }));
   }
   if (body.action === 'stop') {
     const slug = String(body.slug || '');

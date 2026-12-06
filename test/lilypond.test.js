@@ -522,7 +522,7 @@ test('a published OMR draft replaces the band parts for players; the originals s
 test('sourceNote names the engraver version and where the master came from', async () => {
   const { sourceNote } = await import('../src/lilypond/pipeline.js');
   assert.equal(sourceNote('GNU LilyPond 2.24.3 (running Guile 3.0)', 'from MuseScore master'), 'LilyPond 2.24.3 · from MuseScore master');
-  assert.equal(sourceNote('', 'from band PDFs (OMR)'), 'LilyPond · from band PDFs (OMR)');
+  assert.equal(sourceNote('', 'from band PDFs (copyist + AI)'), 'LilyPond · from band PDFs (copyist + AI)');
   assert.equal(sourceNote('GNU LilyPond 2.24.3'), 'LilyPond 2.24.3');
 });
 

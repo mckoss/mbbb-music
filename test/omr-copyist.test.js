@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 import { checkStructure, readWithCopyist, systemStarts, CopyistRefused } from '../src/omr/copyist.js';
 import { buildCache } from '../src/lilypond/build-cache.js';
+import { readerNote } from '../src/omr/pipeline.js';
+import { renderStamp, validTimeZone } from '../src/scores/stamp.js';
 
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const has = (bin) => {
@@ -158,4 +160,25 @@ test('a draft build reads parts with copyist first and Audiveris only as the fal
   const fifth = await build(5, { COPYIST_BIN: join(dir, 'missing') }, { force: true });
   assert.equal(fifth.report.omr[0].reader, 'audiveris');
   assert.ok(fifth.report.warnings.some((w) => /copyist is not installed/.test(w)));
+});
+
+test('the footer names the readers a draft used, not "OMR"', () => {
+  assert.equal(readerNote([{ reader: 'copyist' }, { reader: 'copyist' }], true), 'from band PDFs (copyist + AI)');
+  assert.equal(readerNote([{ reader: 'audiveris' }, { reader: 'copyist' }, { skipped: 'drums', reader: 'audiveris' }], false), 'from band PDFs (copyist + Audiveris)');
+  assert.equal(readerNote([{ reader: 'audiveris' }], false), 'from band PDFs (Audiveris)');
+});
+
+test('render dates print in the builder\'s time zone, not the server\'s', () => {
+  const at = new Date('2026-12-06T19:05:00Z');
+  assert.equal(renderStamp(at, 'America/Los_Angeles'), '2026-12-06 11:05 PST');
+  assert.equal(renderStamp(at, 'America/New_York'), '2026-12-06 14:05 EST');
+  assert.equal(renderStamp(new Date('2026-07-01T07:30:00Z'), 'America/Los_Angeles'), '2026-07-01 00:30 PDT');
+  // No (or a bogus) zone: the band's zone, never the server's UTC.
+  const prev = process.env.MBBB_TIME_ZONE;
+  delete process.env.MBBB_TIME_ZONE;
+  assert.equal(renderStamp(at, 'Not/AZone'), '2026-12-06 11:05 PST');
+  if (prev !== undefined) process.env.MBBB_TIME_ZONE = prev;
+  assert.equal(validTimeZone('Europe/London'), 'Europe/London');
+  assert.equal(validTimeZone('nope'), null);
+  assert.equal(validTimeZone(42), null);
 });

@@ -86,7 +86,10 @@ test('history rows describe each kind of run in words', async () => {
   assert.equal(filesSummary([{ kind: 'part', name: 'a.pdf' }, { kind: 'part', name: 'b.pdf' }, { kind: 'audio', name: 'c.mp3' }, { kind: 'source', name: 'd.ly' }]), '2 PDFs · 1 MP3 · 1 other file');
   assert.equal(filesSummary([]), 'no files');
   assert.match(buildWhat('mscz', false), /from the MuseScore master/);
-  assert.match(buildWhat('pdf', true), /OMR \+ AI/);
+  assert.match(buildWhat('pdf', true, [{ reader: 'copyist' }, { reader: 'copyist' }]), /\(copyist \+ AI\)$/);
+  assert.match(buildWhat('pdf', false, [{ reader: 'copyist' }, { reader: 'audiveris' }, { skipped: 'x' }]), /\(copyist \+ Audiveris\)$/);
+  // Builds made before copyist read every part with Audiveris.
+  assert.match(buildWhat('pdf', true, [{}]), /\(Audiveris \+ AI\)$/);
   assert.equal(syncChanges({ added: 3, updated: 2, removed: 1 }), '3 new, 2 updated, 1 removed');
   assert.equal(syncChanges({}), 'no changes');
 });

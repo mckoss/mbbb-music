@@ -21,17 +21,11 @@ import { join, dirname, basename } from 'node:path';
 
 import { runMscore } from './musescore.js';
 import { FORMATS, FORMAT_KEYS, styleFileFor, fitRungOverride } from './formats.js';
-import { stampCorners, pageCount } from './stamp.js';
+import { stampCorners, pageCount, renderStamp } from './stamp.js';
 import { stripTitleFrame } from './strip-title.js';
 import { slugify, slugifyStem } from '../sync/slugify.js';
 import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
 
-/** Local render timestamp as `YYYY-MM-DD HH:MM` (24-hour), unique per minute. */
-function renderStamp(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return `${date} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 /**
  * A descriptive slug for one part, derived from its MuseScore part name. Mirrors

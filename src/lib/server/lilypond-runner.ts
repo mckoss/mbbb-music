@@ -12,6 +12,8 @@ import { join } from 'node:path';
 
 import { withAbort } from '../../lilypond/abort.js';
 import { convertMscz, refreshAudioFromLy } from '../../lilypond/pipeline.js';
+import { renderStamp } from '../../scores/stamp.js';
+export { validTimeZone } from '../../scores/stamp.js';
 import { pdfPageText } from '../../omr/pdf-text.js';
 import { markingFromPages, SWING_2_1 } from '../../omr/swing.js';
 import { getBuildCache } from './build-cache.js';
@@ -55,6 +57,8 @@ export interface Job {
   reused: string[];
   /** PDF songs: copyist first with Audiveris as fallback (auto), or Audiveris only (an admin's override). */
   reader: 'auto' | 'audiveris';
+  /** The requesting admin's time zone (from their browser), for the printed render date. */
+  timeZone: string | null;
 }
 
 /** True when the server can run the AI correction pass. */
@@ -97,7 +101,7 @@ function planFor(slug: string): Plan | null {
  * Queue songs for a LilyPond build (skipping ones already queued or running).
  * Returns the slugs actually queued and those with nothing to build from.
  */
-export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean; force?: boolean; reader?: 'auto' | 'audiveris' } = {}): { queued: string[]; skipped: string[] } {
+export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean; force?: boolean; reader?: 'auto' | 'audiveris'; timeZone?: string | null } = {}): { queued: string[]; skipped: string[] } {
   const queued: string[] = [];
   const skipped: string[] = [];
   for (const slug of [...new Set(slugs)]) {
@@ -129,6 +133,7 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       stoppedBy: null,
       // Unless asked, keep the reader the song's last build used (an override sticks).
       reader: opts.reader ?? (readState().songs[slug]?.reader === 'audiveris' ? 'audiveris' : 'auto'),
+      timeZone: opts.timeZone ?? null,
     });
     queued.push(slug);
   }
@@ -206,6 +211,7 @@ async function runJob(job: Job) {
             cache,
             force: job.force,
             reused: job.reused,
+            renderDate: renderStamp(new Date(), job.timeZone),
             log: say,
           })
         : await buildFromPdfs({
@@ -217,6 +223,7 @@ async function runJob(job: Job) {
             cache,
             force: job.force,
             reader: job.reader,
+            renderDate: renderStamp(new Date(), job.timeZone),
             // The SDK reads ANTHROPIC_API_KEY from the environment (Railway variable).
             ai: job.ai
               ? {
