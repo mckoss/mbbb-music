@@ -183,7 +183,8 @@
       const res = await writeFetch('/admin/lilypond', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        // The browser's time zone, so printed render dates show the admin's local time.
+        body: JSON.stringify({ ...body, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       });
       if (!res.ok) throw new Error(await res.text());
       const out = await res.json();

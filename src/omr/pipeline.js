@@ -85,6 +85,7 @@ async function omrPdf(tools, pdfPath, outDir) {
  * @param {import('../lilypond/build-cache.js').BuildCache} [opts.cache]  Reuse a part's
  *   OMR reading (and AI corrections) while its PDF is unchanged, and every
  *   unchanged LilyPond step.
+ * @param {string} [opts.renderDate]  Date stamp printed on the PDFs (renderStamp).
  * @param {boolean} [opts.force]  Read every PDF (and run the AI) again.
  * @param {'auto'|'audiveris'} [opts.reader]  auto (default): copyist first, Audiveris
  *   when copyist can't read a PDF well; audiveris: an admin's override for this song.
@@ -271,7 +272,8 @@ export async function buildFromPdfs(opts) {
     songSlug: opts.songSlug,
     title: opts.title,
     workDir: join(opts.workDir, 'render'),
-    source: opts.ai && ai ? 'from band PDFs (OMR + AI)' : 'from band PDFs (OMR)',
+    source: readerNote(omr, Boolean(opts.ai && ai)),
+    renderDate: opts.renderDate,
     // Parts are engraved for comparison against the band's PDFs; the catalog
     // keeps them as draft parts, out of players' part pickers.
     warnings,
@@ -279,4 +281,15 @@ export async function buildFromPdfs(opts) {
     env: opts.env,
   });
   return { outputs, midi, xmlPath, report: { ...report, origin: 'omr', omr, ...(ai ? { ai: { model: 'claude-opus-5-5', ...ai } } : {}) } };
+}
+
+/**
+ * The footer's source note for a draft: which readers' notes it holds, in the
+ * order copyist, Audiveris, then "+ AI" — "from band PDFs (copyist + AI)".
+ * @param {{ reader?: string, skipped?: unknown, failed?: unknown }[]} omr
+ */
+export function readerNote(omr, ai) {
+  const used = new Set(omr.filter((o) => !o.skipped && !o.failed).map((o) => o.reader ?? 'audiveris'));
+  const names = [used.has('copyist') && 'copyist', used.has('audiveris') && 'Audiveris', ai && 'AI'].filter(Boolean);
+  return names.length ? `from band PDFs (${names.join(' + ')})` : 'from band PDFs';
 }

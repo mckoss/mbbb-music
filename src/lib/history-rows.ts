@@ -25,9 +25,12 @@ export function filesSummary(files: FileLike[]): string {
 }
 
 /** What a LilyPond build did, in words. */
-export function buildWhat(kind: string, ai: boolean): string {
+export function buildWhat(kind: string, ai: boolean, review?: { reader?: string; skipped?: unknown; failed?: unknown }[]): string {
   if (kind === 'mscz') return 'Engraved with LilyPond from the MuseScore master';
-  return ai ? "Draft engraved with LilyPond, read from the band's PDFs (OMR + AI)" : "Draft engraved with LilyPond, read from the band's PDFs (OMR)";
+  // Name the readers whose notes it holds (builds before copyist read with Audiveris).
+  const used = new Set((review ?? []).filter((o) => !o.skipped && !o.failed).map((o) => o.reader ?? 'audiveris'));
+  const names = [used.has('copyist') && 'copyist', used.has('audiveris') && 'Audiveris', ai && 'AI'].filter(Boolean);
+  return `Draft engraved with LilyPond, read from the band's PDFs${names.length ? ` (${names.join(' + ')})` : ''}`;
 }
 
 /** "3 new, 2 updated, 1 removed" from a Drive sync's change counts. */

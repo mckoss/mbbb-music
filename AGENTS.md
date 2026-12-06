@@ -228,7 +228,12 @@ app-owned header and render-date stamp as MuseScore-built parts
 drawn into the reserved top band (1" Letter, 0.5" Lyre; the Lyre line is
 13 pt bold and shrinks to fit a long title). The date is led by a
 source note, "LilyPond 2.24.3 · from MuseScore master" (or "from band PDFs
-(OMR)" / "(OMR + AI)"; `sourceNote` in `src/lilypond/pipeline.js`). Both formats
+(copyist + AI)", naming the readers the draft's parts actually used — copyist,
+Audiveris — and AI; `sourceNote` in `src/lilypond/pipeline.js`, `readerNote` in
+`src/omr/pipeline.js`). The date is in the time zone of the admin who started
+the build (the browser sends `timeZone` with each build request; `renderStamp`
+in `src/scores/stamp.js`), e.g. "2026-12-06 11:05 PST", falling back to
+`MBBB_TIME_ZONE`, then America/Los_Angeles — never the server's UTC. Both formats
 print it bottom-right: Letter in its 0.5" bottom margin, Lyre in the 1/4" band
 between the music (`bottom-margin = 5.75in`) and the card's cut line. Swing marked in the score (`<swing>`) is applied
 to the MIDI with LilyPond's `\applySwing`, and the fidelity check matches

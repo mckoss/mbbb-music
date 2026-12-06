@@ -27,7 +27,7 @@ import { promisify } from 'node:util';
 import { resolveMscore, runMscore } from '../scores/musescore.js';
 import { readParts, readTitle, readSwing, markCues, fixRests } from './musicxml.js';
 import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
-import { stampCorners } from '../scores/stamp.js';
+import { renderStamp, stampCorners } from '../scores/stamp.js';
 import { hashFile, noCache, stepKey } from './build-cache.js';
 import { parseMidi, compareMidi } from './midi.js';
 
@@ -107,11 +107,8 @@ export function lameArgs(peak, wavPath, mp3Path) {
   return ['--quiet', '-V', '0', '-q', '0', '--scale', scale.toFixed(3), wavPath, mp3Path];
 }
 
-/** Local render timestamp `YYYY-MM-DD HH:MM`, the same stamp the MuseScore builder prints. */
-export function renderStamp(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+/** Render timestamp in the builder's time zone, the same stamp the MuseScore builder prints. */
+export { renderStamp };
 
 /**
  * The footer's source note: "LilyPond 2.24.3 · from MuseScore master".
@@ -239,6 +236,7 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @param {boolean} [opts.audio]   Render the MP3 (default true).
  * @param {boolean} [opts.altoHorn]  Add E♭ alto horn parts transcribed from the trombones.
  * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.
+ * @param {string} [opts.renderDate]  Date stamp printed on the PDFs (renderStamp).
  * @param {boolean} [opts.force]   Redo every step (still fills the cache).
  * @param {string[]} [opts.reused] Collects the skipped steps.
  * @param {string} [opts.source]
@@ -328,7 +326,7 @@ export async function convertMscz(opts) {
  * @param {string[]} [opts.formats]
  * @param {boolean} [opts.audio]
  * @param {string} [opts.source]        Where the master came from, for the PDF
- *   footer ("from MuseScore master", "from band PDFs (OMR)").
+ *   footer ("from MuseScore master", "from band PDFs (copyist + AI)").
  * @param {string[]} [opts.warnings]     Warnings collected so far.
  * @param {Record<string,string>} [opts.versions]
  * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.

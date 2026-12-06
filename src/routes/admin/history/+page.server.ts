@@ -60,7 +60,7 @@ export async function load({ locals }) {
         seconds: secs(e.startedAt, e.finishedAt),
         by: who(e.requestedBy),
         title: e.title,
-        what: buildWhat(e.kind, e.ai),
+        what: buildWhat(e.kind, e.ai, e.review),
         detail: e.status === 'done' ? madeDetail(e.files, e.outputs) : '',
         status: e.status,
         error: e.status === 'stopped' ? `Stopped by ${who(e.stoppedBy ?? null)}; the song kept its previous build.` : e.status === 'done' ? null : e.error,
