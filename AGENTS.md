@@ -252,13 +252,19 @@ signature (`validatePage`); valid pages replace the OMR bars, invalid bars keep
 the OMR reading, and each call's tokens and USD cost go into the build report.
 Tests stub the client (`stream(params).finalMessage()`); no test calls the API.
 
-**Processing history** (`/admin/history`, admin-only) lists every LilyPond build
-and Drive sync, newest first, with AI spend totals (this month, last 30 days,
-all time; `summarizeAiSpend` in `src/lib/ai-spend.ts`). Builds are recorded in
-the gitignored `data/lilypond/history.json` (`src/lib/server/build-history.ts`)
-when they start, after every AI call, and when they finish; the queue is in
-memory, so an entry a previous server process left "running" reads back as
-"interrupted" (a deploy cut it off) with the AI it had already spent.
+**Processing history** (`/admin/history`, admin-only) lists every
+file-processing run, newest first, with AI spend totals (this month, last 30
+days, all time; `summarizeAiSpend` in `src/lib/ai-spend.ts`): copies from Google
+Drive (from `data/sync-history/`), LilyPond builds (each opens to
+`/admin/history/<id>`, every file it made with View/Download), and Recover
+Origins runs. Runs are recorded in the gitignored `data/lilypond/history.json`
+(`src/lib/server/build-history.ts`; `trackRun` for library-wide runs) when they
+start, after every AI call, and when they finish; the queues are in memory, so
+an entry a previous server process left "running" reads back as "interrupted"
+(a deploy cut it off) with the AI it had already spent. Builds made before the
+history existed are listed from `state.json` (`backfillFromBuilds`). When you
+add a new kind of file processing, record it here too. Row wording lives in
+`src/lib/history-rows.ts`.
 
 **Never hide a feature without saying why.** When an admin feature is off for a
 missing setting (a key, a tool, a config value), keep its control visible but

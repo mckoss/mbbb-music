@@ -16,7 +16,7 @@ import { buildFromPdfs } from '../../omr/pipeline.js';
 import { selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
 import { recordBuild, removeBuild, storeBlob, type LilypondOutput } from './lilypond-store.js';
-import { saveBuildHistory } from './build-history.js';
+import { filesOf, saveBuildHistory } from './build-history.js';
 import { addUsage, emptyUsage, type AiUsage } from '$lib/ai-spend';
 
 export interface JobLine {
@@ -191,6 +191,7 @@ async function runJob(job: Job) {
       report,
     });
     job.outputs = stored.length;
+    saveBuildHistory({ id: job.id, files: filesOf(stored) });
     job.passed = report.passed;
     for (const w of report.warnings) say(`Warning: ${w}`);
     const aiCost = (report as { ai?: { cost: number } }).ai?.cost;
