@@ -234,7 +234,10 @@ PDF-only songs (no MuseScore master) get a **draft** master instead
 role charts and drums skipped), Audiveris reads each, `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the
 PDF text layer), adds the transposition and MIDI sound OMR can't know, and
-merges the parts; `renderMusicXml` then engraves a full score, band MP3, and
+merges the parts, and gives the draft swing when the first part with a style
+marking says "Swing"/"Shuffle" (2:1 triplet feel; "Straight 8ths" stays straight;
+`src/omr/swing.js` reads the PDF text layer, else the words OMR read, and never
+counts the song title); `renderMusicXml` then engraves a full score, band MP3, and
 each part (Letter + Lyre). Draft outputs use the ordinary source `lilypond-omr`,
 so they sit beside the band's PDFs and mask nothing; draft *parts* go to
 `tune.draftParts`, never `parts`, so players don't see them — they appear only on

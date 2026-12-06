@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { pdfPageText } from './pdf-text.js';
+import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.js';
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
 import { correctPart } from './correct.js';
 import { renderMusicXml } from '../lilypond/pipeline.js';
@@ -83,6 +84,8 @@ export async function buildFromPdfs(opts) {
   const omr = [];
   const prepped = [];
   const ai = opts.ai ? { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 } : null;
+  /** @type {{ part: string, style: 'swing'|'straight', text: string }[]} */
+  const markings = [];
 
   for (const [i, part] of opts.parts.entries()) {
     const which = `Part ${i + 1} of ${opts.parts.length} — ${part.name}`;
@@ -98,9 +101,17 @@ export async function buildFromPdfs(opts) {
     await copyFile(part.pdfPath, pdf);
     try {
       const { xml, movements } = await omrPdf(tools, pdf, join(dir, 'omr'));
-      const printed = systemStartNumbers(await pdfPageText(pdf));
+      const pages = await pdfPageText(pdf);
+      const printed = systemStartNumbers(pages);
       const fixed = repairMeasures(xml, printed);
       const notes = [...fixed.notes];
+      // The style marking ("Swing", "Straight 8ths"): text layer first, then the
+      // words OMR read from a scan.
+      const marking = markingFromPages(pages, opts.title) ?? markingFromXml(xml, opts.title);
+      if (marking) {
+        markings.push({ part: part.name, ...marking });
+        notes.push(`Style marking "${marking.text}" (${marking.style === 'swing' ? 'the audio swings' : 'played straight'}).`);
+      }
       if (movements > 1) notes.unshift(`OMR split the PDF into ${movements} pieces; only the first was used.`);
       let partXml = fixed.xml;
       if (opts.ai && ai) {
@@ -119,6 +130,11 @@ export async function buildFromPdfs(opts) {
   if (!prepped.length) throw new Error('OMR could not read any part of this song.');
 
   const merged = mergeParts(prepped, { title: opts.title, tempo: opts.tempo ?? null });
+  // Swing when the parts are marked so (the first part with a marking decides).
+  if (markings[0]?.style === 'swing') {
+    merged.xml = addSwing(merged.xml, SWING_2_1);
+    log(`Swing: ${markings[0].part} is marked "${markings[0].text}", so the audio swings 2:1`);
+  }
   for (const n of merged.notes) warnings.push(n);
   const bars = prepped.map((p) => p.measures.length);
   if (new Set(bars).size > 1) warnings.push(`Parts read with different lengths (${Math.min(...bars)}–${Math.max(...bars)} bars); audio may drift where they differ.`);
