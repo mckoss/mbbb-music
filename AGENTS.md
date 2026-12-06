@@ -188,8 +188,10 @@ the queue runs in the server (`src/lib/server/lilypond-runner.ts`) behind
 `/admin/lilypond`, which re-checks the admin role (PLAN.md decision 9). Outputs
 are stored in `data/cas`, recorded in the gitignored `data/lilypond/state.json`,
 and join the catalog as the generated source `lilypond`, which supersedes the
-song's MuseScore-built parts and band mix and masks replaced manual parts.
-Removing a build brings those back. Builds also engrave **derived parts**
+song's MuseScore-built parts and scores and masks replaced manual parts.
+Removing a build brings those back. Recordings are never masked: players can
+always pick the band's own MP3s, the MuseScore-built mix and the LilyPond mix
+(which leads the list). Builds also engrave **derived parts**
 (`src/lilypond/derive.js`): an E♭ alto horn part from each trombone when the
 song has no horn part of its own (a real `alto-horn` part), and a B♭ trumpet
 reading of each alto sax part. The trumpet reading is a *transposition*, not

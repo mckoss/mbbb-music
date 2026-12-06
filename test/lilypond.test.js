@@ -245,8 +245,9 @@ test('buildCatalog: a LilyPond build supersedes MuseScore-built and manual outpu
   const cat = buildCatalog(manifest, ['scores', 'generated', LILYPOND_SOURCE], [], ['generated'], [LILYPOND_SOURCE]);
   const song = cat.tunes.find((t) => t.slug === 'song');
   assert.deepEqual(song.parts.map((p) => p.sha256), ['l1']);
-  assert.deepEqual(song.audio.map((a) => [a.sha256, a.lilypond]), [['l2', true]]);
-  assert.deepEqual(song.masked.map((m) => m.sha256).sort(), ['g1', 'g2', 'p1']);
+  // Recordings are never masked: the LilyPond mix leads, the MuseScore mix stays selectable.
+  assert.deepEqual(song.audio.map((a) => [a.sha256, Boolean(a.lilypond)]), [['l2', true], ['g2', false]]);
+  assert.deepEqual(song.masked.map((m) => m.sha256).sort(), ['g1', 'p1']);
   assert.equal(song.musescore.length, 1, 'the master stays');
 
   // Without a LilyPond build the MuseScore-built set is still offered.
