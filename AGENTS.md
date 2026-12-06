@@ -54,7 +54,9 @@ docs/styles.css  - Prototype styling
 docs/assets/     - Public-safe visual assets
 src/sync/        - Phase 1 Drive asset sync core (reusable service)
 src/lilypond/    - LilyPond pipeline: .mscz -> MusicXML -> .ly + fixups -> PDFs, MIDI, MP3
-src/omr/         - PDF-only songs: Audiveris OMR per part -> bar repair -> merged draft master
+src/omr/         - PDF-only songs: copyist (Audiveris fallback) per part -> bar repair -> merged draft master
+vendor/copyist/  - Vendored snapshot of fermata-music/copyist (SNAPSHOT.md: version, refresh steps)
+native/copyist-read/ - Our Rust CLI over it: PDF -> MusicXML + one JSON line
 src/server/      - Express-callable handler for hosted refreshes
 bin/sync.js      - Phase 1 sync CLI entry point
 test/            - node:test suites (slug, classify, manifest, sync)
@@ -149,7 +151,8 @@ General MIDI sound set (Debian `musescore-general-soundfont`; a sound file only,
 no MuseScore program) plus `lame` (MIDI → MP3 for the LilyPond pipeline;
 `SOUNDFONT_PATH` points at the sound set, FluidR3 is the fallback), and Audiveris 5.11 (OMR; bundles its own Java, needs
 `libgtk-3-0t64` even headless; `AUDIVERIS_BIN`) with Tesseract English data in
-`/root/.config/AudiverisLtd/audiveris/tessdata`. MuseScore 4.7 needs an X display even for CLI exports,
+`/root/.config/AudiverisLtd/audiveris/tessdata`, and `copyist-read` (built from
+`vendor/copyist` + `native/copyist-read` in a Rust builder stage; `COPYIST_BIN`). MuseScore 4.7 needs an X display even for CLI exports,
 so `scripts/mscore-headless.sh` is installed as `/usr/local/bin/mscore`, runs it
 under `xvfb-run`, and `MSCORE_BIN` points the app at it. The app runs from
 `/app`, as it did under Railway's default builder.
@@ -157,7 +160,7 @@ under `xvfb-run`, and `MSCORE_BIN` points the app at it. The app runs from
 When you add a system dependency, add it to the `Dockerfile` and to the cloud dev
 environment's setup script together, and check that the image builds
 (`docker build -t mbbb .`); the build fails if `lilypond`, `mscore`,
-`fluidsynth`, `lame` or Audiveris does not run, or the soundfont is missing. In a cloud dev
+`fluidsynth`, `lame`, Audiveris or `copyist-read` does not run, or the soundfont is missing. In a cloud dev
 container the proxy re-signs HTTPS, so a local build needs its CA
 (`/root/.ccr/ca-bundle.crt`) copied in and set as `CURL_CA_BUNDLE` and
 `NODE_EXTRA_CA_CERTS` in a scratch copy of the Dockerfile; never commit that.
@@ -231,7 +234,15 @@ onsets within 0.05 beats.
 
 PDF-only songs (no MuseScore master) get a **draft** master instead
 (`src/omr/`): `select-parts.js` picks one PDF per part (Letter preferred, shared
-role charts and drums skipped), Audiveris reads each, `score.js` repairs bar
+role charts and drums skipped), **copyist** reads each from the PDF's engraving
+(`copyist.js`; vector glyphs, not pixels) and `checkStructure` checks its lines
+against the printed bar numbers; a part copyist refuses (a scan, an unknown
+font) or that fails the check is read by Audiveris instead, as is every part
+when an admin picks **Audiveris only** for the song on its Generated page (kept
+in `state.json` as `reader: 'audiveris'` and reused by later builds). The report
+says which reader each part used. copyist is a vendored snapshot
+(`vendor/copyist/SNAPSHOT.md`): check upstream for updates now and then, re-run
+the PLAN.md 1c trial, and bump `COPYIST_SNAPSHOT` when adopting one. `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the
 PDF text layer), adds the transposition and MIDI sound OMR can't know, and
 merges the parts, and gives the draft swing when the first part with a style

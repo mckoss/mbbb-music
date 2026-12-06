@@ -1,0 +1,30 @@
+[package]
+name = "fm-score"
+description = "The score model: what a score says (its parts, bars, notes and marks, as .fmn writes them) and what is worked out from that for the page. The .fmn compiler, the PDF reader and an editor share it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["music", "musicxml", "notation", "score", "sheet-music"]
+categories = ["multimedia::audio", "parser-implementations"]
+
+[features]
+default = ["read"]
+# the MusicXML reader (`musicxml::read`): the one thing here that needs an XML parser
+read = ["dep:roxmltree"]
+# a compressed `.mxl` unpacked by `musicxml::text::text` (its container read with the XML parser)
+mxl = ["dep:zip", "dep:flate2", "dep:roxmltree"]
+
+[dependencies]
+roxmltree = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+
+[dev-dependencies]
+# the example `sound_check` hears the compiled MusicXML with it
+readback.workspace = true
+
+[lints]
+workspace = true

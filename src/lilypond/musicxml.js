@@ -200,7 +200,7 @@ function restPieces(duration, divisions) {
  */
 export function fixRests(xml) {
   let out = xml.replace(/<duration>\s*(\d+\.\d+)\s*<\/duration>/g, (_, n) => `<duration>${Math.round(Number(n))}</duration>`);
-  out = out.replace(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/g, (_, open, body, close) => {
+  out = out.replace(/(<part(?=[\s>])[^>]*>)([\s\S]*?)(<\/part>)/g, (_, open, body, close) => {
     let divisions = 1;
     let beats = 4;
     let beatType = 4;

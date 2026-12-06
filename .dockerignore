@@ -8,3 +8,5 @@ config.json
 config.json.bak
 test-results
 playwright-report
+native/copyist-read/target
+vendor/copyist/target

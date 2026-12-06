@@ -1,0 +1,32 @@
+[package]
+name = "fm-vector"
+description = "A notation program's PDF read from its vectors: every notehead, stem, beam and barline where the engraver put it, read into .fmn and compiled to MusicXML, with the words from the PDF's text. No model, no server: it runs in the browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["music", "pdf", "musicxml", "omr", "sheet-music"]
+categories = ["multimedia::audio", "parser-implementations", "wasm"]
+
+[dependencies]
+fm-transcribe.workspace = true
+# embed-fonts: substitutes for the 14 standard fonts a PDF may leave out (its words in Times or
+# Helvetica, not embedded), so their letters are still read. No images: none are read.
+hayro-font.workspace = true
+hayro-interpret.workspace = true
+hayro-syntax.workspace = true
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+# the example says in what order the score it read plays (repeats, endings, jumps)
+readback.workspace = true
+
+[features]
+# Serialize and Deserialize for the review's types (`Review` and all it holds), for an app
+# and its worker that share them
+serde = ["dep:serde", "fm-transcribe/serde"]
+
+[lints]
+workspace = true

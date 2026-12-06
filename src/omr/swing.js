@@ -91,7 +91,7 @@ export function addSwing(xml, swing = SWING_2_1) {
   if (/<swing>/.test(xml)) return xml;
   const type = swing.unit === 16 ? '16th' : 'eighth';
   const sound = `<sound><swing><first>${swing.first}</first><second>${swing.second}</second><swing-type>${type}</swing-type></swing></sound>`;
-  return xml.replace(/(<part\b[^>]*>\s*<measure\b[^>]*>)([\s\S]*?)(<\/measure>)/, (_, open, body, close) =>
+  return xml.replace(/(<part(?=[\s>])[^>]*>\s*<measure\b[^>]*>)([\s\S]*?)(<\/measure>)/, (_, open, body, close) =>
     /<\/attributes>/.test(body) ? `${open}${body.replace(/<\/attributes>/, `</attributes>${sound}`)}${close}` : `${open}${sound}${body}${close}`,
   );
 }

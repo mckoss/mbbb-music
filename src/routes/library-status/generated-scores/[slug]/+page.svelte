@@ -42,6 +42,10 @@
       /** Steps the last build skipped because their inputs had not changed. */
       reused: string[];
       practiceMixes: boolean;
+      /** The admin's reader choice for this song's PDFs. */
+      reader: 'auto' | 'audiveris';
+      /** Which reader each part's notes came from in the last build. */
+      readers: { part: string; reader: 'copyist' | 'audiveris'; flagged: number | null }[];
     } | null;
     parts: VDoc[];
     scores: VDoc[];
@@ -132,6 +136,11 @@
   let buildError = $state<string | null>(null);
   /** Redo every step, even ones whose inputs haven't changed. */
   let forceFull = $state(false);
+  /** PDF songs: read with copyist first (auto), or Audiveris only (an override for quality problems). */
+  let readerChoice = $state<'auto' | 'audiveris'>('auto');
+  $effect(() => {
+    readerChoice = data.build?.reader ?? 'auto';
+  });
   const busy = $derived(job?.status === 'queued' || job?.status === 'running');
   /** Builds queued or running ahead of this song's (the queue runs one at a time). */
   let queueAhead = $state(0);
@@ -371,7 +380,7 @@
             >{data.build ? 'Rebuild with LilyPond' : 'Build with LilyPond'}</button
           >
         {:else if data.parts.length}
-          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull })}
+          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull, reader: readerChoice })}
             >{data.build ? 'Rebuild draft from PDFs' : 'Build draft from PDFs'}</button
           >
           <button
@@ -379,7 +388,7 @@
             class="ly-btn"
             disabled={busy || !aiAvailable}
             title={aiAvailable ? '' : 'Off: the server has no ANTHROPIC_API_KEY'}
-            onclick={() => act({ action: 'build', slugs: [data.slug], ai: true, force: forceFull })}>Build with AI</button
+            onclick={() => act({ action: 'build', slugs: [data.slug], ai: true, force: forceFull, reader: readerChoice })}>Build with AI</button
           >
         {/if}
         {#if data.build?.origin === 'omr'}
@@ -401,6 +410,26 @@
           <button type="button" class="ly-btn ghost" disabled={busy} onclick={() => act({ action: 'revert', slug: data.slug })}>Remove LilyPond output</button>
         {/if}
       </div>
+      {#if !hasMaster && data.parts.length}
+        <label class="reader-choice">
+          Read the PDFs with
+          <select bind:value={readerChoice} disabled={busy}>
+            <option value="auto">copyist, Audiveris where it can't (recommended)</option>
+            <option value="audiveris">Audiveris only (override)</option>
+          </select>
+        </label>
+        <p class="hint muted">
+          copyist reads a PDF a notation program made from its engraving, not from a picture; a part it can't read, or
+          whose bars don't match the printed bar numbers, is read with Audiveris. Pick Audiveris only if copyist's parts
+          look wrong — the choice is kept for this song's later builds.
+        </p>
+        {#if data.build?.readers?.length}
+          <p class="hint muted readers">
+            Last build:
+            {data.build.readers.filter((r) => r.reader === 'copyist').length} part{data.build.readers.filter((r) => r.reader === 'copyist').length === 1 ? '' : 's'} read by copyist{#if data.build.readers.some((r) => r.reader === 'audiveris')}, {data.build.readers.filter((r) => r.reader === 'audiveris').length} by Audiveris ({data.build.readers.filter((r) => r.reader === 'audiveris').map((r) => r.part).join(', ')}){/if}.
+          </p>
+        {/if}
+      {/if}
       {#if data.build}
         <label class="force-full">
           <input type="checkbox" bind:checked={forceFull} disabled={busy} />
@@ -580,6 +609,18 @@
     align-items: center;
     gap: 8px;
     margin-top: 10px;
+  }
+  .reader-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 0.9rem;
+  }
+  .reader-choice select {
+    min-height: 40px;
+    max-width: 100%;
   }
   .force-full {
     display: flex;
