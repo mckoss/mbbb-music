@@ -115,7 +115,8 @@
   const hasMaster = $derived(data.musescore.length > 0);
   interface Job {
     slug: string;
-    status: 'queued' | 'running' | 'done' | 'failed';
+    status: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+    stoppedBy?: string | null;
     error: string | null;
     lines: { t: number; msg: string }[];
     kind?: 'mscz' | 'pdf';
@@ -148,6 +149,7 @@
       const wasBusy = busy;
       const all: Job[] = d.jobs ?? [];
       job = [...all].reverse().find((j: Job) => j.slug === data.slug) ?? null;
+      if (!(job?.status === 'queued' || job?.status === 'running')) stopping = false;
       queueAhead =
         job?.status === 'queued'
           ? all.filter((j) => j !== job && (j.status === 'running' || (j.status === 'queued' && (j.queuedAt ?? 0) < (job?.queuedAt ?? 0)))).length
@@ -159,6 +161,12 @@
     } catch (err) {
       buildError = `Could not load build status (${err instanceof Error ? err.message : err})`;
     }
+  }
+  /** Stop pressed and not yet confirmed by the server's status. */
+  let stopping = $state(false);
+  async function stopBuild() {
+    stopping = true;
+    await act({ action: 'stop', slug: data.slug });
   }
   async function act(body: Record<string, unknown>) {
     buildError = null;
@@ -305,6 +313,10 @@
           <div class="bp-head">
             <span class="spinner" aria-hidden="true"></span>
             <strong>{jobTitle}</strong>
+            <button type="button" class="ly-btn bp-stop" disabled={stopping} onclick={stopBuild}
+              title="Stop this build. The song keeps its current build; finished steps are kept for the next build."
+              >{stopping ? 'Stopping…' : job.status === 'queued' ? 'Remove from queue' : 'Stop build'}</button
+            >
           </div>
           {#if job.status === 'queued'}
             <p class="bp-stage">
@@ -346,6 +358,12 @@
         </div>
       {:else if job?.status === 'failed'}
         <p class="ly-error">Failed: {job.error}</p>
+      {:else if job?.status === 'stopped'}
+        <p class="ly-stopped">
+          Build stopped{job.stoppedBy ? ` by ${job.stoppedBy}` : ''}. The song keeps its
+          {data.build ? (data.build.origin === 'omr' ? ' current draft' : ' current build') : ' previous state'}; parts already read
+          {job.ai ? 'or AI-checked ' : ''}are kept, so the next build continues from there.
+        </p>
       {/if}
       <div class="admin-actions">
         {#if hasMaster}
@@ -597,6 +615,13 @@
   .ly-btn:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .bp-stop {
+    margin-left: auto;
+  }
+  .ly-stopped {
+    margin: 0.5rem 0;
+    color: #7a5208;
   }
   .build-progress {
     margin-top: 12px;

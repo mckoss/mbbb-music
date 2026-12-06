@@ -164,3 +164,45 @@ test('correctPart keeps the OMR reading on a refusal', async () => {
   assert.ok(r.notes.some((n) => /no usable answer \(refusal\)/.test(n)));
   assert.deepEqual([...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => measureToCompact(m[0])), ['C5w', 'D5w']);
 });
+
+test('a stopped AI pass keeps finished pages, and the next run pays only for the rest', async () => {
+  const { withAbort, BuildStopped } = await import('../src/lilypond/abort.js');
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-omr-correct-'));
+  const pdfPath = await twoPagePdf(dir);
+  const xml = `<part id="P1">${bar(1, note('C', 4, 'whole'), '<attributes><divisions>1</divisions></attributes>')}${bar(2, note('D', 4, 'whole'), '<print new-page="yes"/>')}</part>`;
+  const kept = new Map();
+  const pageCache = { get: async (k) => kept.get(k) ?? null, put: async (k, v) => kept.set(k, v) };
+  const answer = (bars) => ({ stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify({ bars, notes: '' }) }] });
+
+  // First run: page 1 answers, then Stop is pressed while page 2 is asked.
+  const ctrl = new AbortController();
+  let calls = 0;
+  const stopping = {
+    beta: {
+      messages: {
+        stream(params, opts) {
+          calls++;
+          const page1 = /Page 1 of/.test(params.messages[0].content[1].text);
+          if (!page1) ctrl.abort();
+          return { finalMessage: async () => (opts?.signal?.aborted ? Promise.reject(new Error('aborted')) : answer(['E5w'])) };
+        },
+      },
+    },
+  };
+  await assert.rejects(withAbort(ctrl.signal, () => correctPart({ xml, pdfPath, partName: 'Horn', client: stopping, pageCache })), BuildStopped);
+  assert.equal(calls, 2);
+  assert.equal(kept.size, 1, 'page 1’s answer was kept');
+
+  // Second run: page 1 comes from the cache, only page 2 is asked.
+  const asked = [];
+  const client = { beta: { messages: { stream: (params) => (asked.push(params), { finalMessage: async () => answer(['F5w']) }) } } };
+  const live = [];
+  const r = await correctPart({ xml, pdfPath, partName: 'Horn', client, pageCache, onUsage: (d) => live.push(d) });
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].messages[0].content[1].text, /Page 2 of/);
+  assert.equal(r.reusedPages, 1);
+  assert.equal(r.usage.calls, 1, 'a reused page is not counted as spend');
+  assert.equal(live.length, 1);
+  assert.deepEqual([...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => measureToCompact(m[0])), ['E5w', 'F5w']);
+  assert.ok(r.notes.some((n) => /1 page reused from an earlier build/.test(n)));
+});

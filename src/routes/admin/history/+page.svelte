@@ -16,7 +16,7 @@
     data.rows.filter((r) => (show === 'all' ? true : show === 'ai' ? Boolean(r.ai) : r.category === show)),
   );
   const duration = (s: number | null) => (s == null ? '' : s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
-  const STATUS: Record<string, string> = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted' };
+  const STATUS: Record<string, string> = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted', stopped: 'Stopped' };
   const CATEGORY: Record<string, string> = { drive: 'Drive copy', lilypond: 'LilyPond', origins: 'Origins', mix: 'Practice mix' };
 </script>
 
@@ -271,6 +271,7 @@
     color: #8a2219;
     border-color: #e6bab5;
   }
+  .chip.stopped,
   .chip.interrupted {
     background: #fbf0d9;
     color: #7a5208;

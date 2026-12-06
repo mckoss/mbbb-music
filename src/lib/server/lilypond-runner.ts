@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { withAbort } from '../../lilypond/abort.js';
 import { convertMscz, refreshAudioFromLy } from '../../lilypond/pipeline.js';
 import { pdfPageText } from '../../omr/pdf-text.js';
 import { markingFromPages, SWING_2_1 } from '../../omr/swing.js';
@@ -33,7 +34,9 @@ export interface Job {
   slug: string;
   title: string;
   requestedBy: string | null;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+  /** Who pressed Stop (while it stops, and after). */
+  stoppedBy: string | null;
   queuedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
@@ -61,6 +64,8 @@ const MAX_RECENT = 30;
 const MAX_LINES = 60;
 
 const jobs: Job[] = []; // newest last
+/** The running job's stop switch, by job id. */
+const controllers = new Map<string, AbortController>();
 let working = false;
 
 export function getJobs(): Job[] {
@@ -119,16 +124,39 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       aiUsage: ai ? emptyUsage() : null,
       force: Boolean(opts.force),
       reused: [],
+      stoppedBy: null,
     });
     queued.push(slug);
   }
   while (jobs.length > MAX_RECENT * 2) {
-    const i = jobs.findIndex((j) => j.status === 'done' || j.status === 'failed');
+    const i = jobs.findIndex((j) => j.status === 'done' || j.status === 'failed' || j.status === 'stopped');
     if (i < 0) break;
     jobs.splice(i, 1);
   }
   void work();
   return { queued, skipped };
+}
+
+/**
+ * Stop a song's queued or running build. A running build's tool is killed and
+ * its AI call cancelled; the song keeps its previous build, and every step that
+ * finished stays in the build cache, so the next build continues from there.
+ * Returns false when the song has no queued or running build.
+ */
+export function stop(slug: string, by: string | null): boolean {
+  const job = jobs.find((j) => j.slug === slug && (j.status === 'queued' || j.status === 'running'));
+  if (!job) return false;
+  job.stoppedBy = by;
+  if (job.status === 'queued') {
+    job.status = 'stopped';
+    job.finishedAt = Date.now();
+    job.lines.push({ t: Date.now(), msg: `Removed from the queue by ${by ?? 'an admin'}` });
+    saveBuildHistory(historyEntry(job));
+    return true;
+  }
+  job.lines.push({ t: Date.now(), msg: `Stopping (requested by ${by ?? 'an admin'})…` });
+  controllers.get(job.id)?.abort();
+  return true;
 }
 
 /** Every song with a MuseScore master. */
@@ -325,6 +353,7 @@ function historyEntry(job: Job) {
     aiUsage: job.aiUsage,
     force: job.force,
     reused: job.reused,
+    stoppedBy: job.stoppedBy,
   };
 }
 
@@ -338,16 +367,25 @@ async function work() {
       job.status = 'running';
       job.startedAt = Date.now();
       saveBuildHistory(historyEntry(job));
+      const ctrl = new AbortController();
+      controllers.set(job.id, ctrl);
       try {
-        await runJob(job);
+        await withAbort(ctrl.signal, () => runJob(job));
         job.status = 'done';
       } catch (err) {
+        if (ctrl.signal.aborted) {
+          job.status = 'stopped';
+          job.lines.push({ t: Date.now(), msg: `Stopped by ${job.stoppedBy ?? 'an admin'}. The song keeps its previous build; finished steps are kept, so the next build continues from there.` });
+          continue;
+        }
         job.status = 'failed';
         job.error = err instanceof Error ? err.message : String(err);
         job.lines.push({ t: Date.now(), msg: `Failed: ${job.error}` });
+      } finally {
+        controllers.delete(job.id);
+        job.finishedAt = Date.now();
+        saveBuildHistory(historyEntry(job));
       }
-      job.finishedAt = Date.now();
-      saveBuildHistory(historyEntry(job));
     }
   } finally {
     working = false;

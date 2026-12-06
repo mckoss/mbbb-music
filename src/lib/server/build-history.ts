@@ -43,7 +43,9 @@ export interface BuildHistoryEntry {
   queuedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
-  status: 'running' | 'done' | 'failed' | 'interrupted';
+  status: 'running' | 'done' | 'failed' | 'interrupted' | 'stopped';
+  /** Who stopped it (status 'stopped'). */
+  stoppedBy?: string | null;
   error: string | null;
   outputs: number;
   passed: boolean | null;

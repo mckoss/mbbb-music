@@ -22,7 +22,7 @@ export interface HistoryRow {
   title: string;
   what: string;
   detail: string;
-  status: 'running' | 'done' | 'failed' | 'interrupted';
+  status: 'running' | 'done' | 'failed' | 'interrupted' | 'stopped';
   error: string | null;
   href: string | null;
   ai: { cost: number; calls: number; inputTokens: number; outputTokens: number } | null;
@@ -63,7 +63,7 @@ export async function load({ locals }) {
         what: buildWhat(e.kind, e.ai),
         detail: e.status === 'done' ? madeDetail(e.files, e.outputs) : '',
         status: e.status,
-        error: e.status === 'done' ? null : e.error,
+        error: e.status === 'stopped' ? `Stopped by ${who(e.stoppedBy ?? null)}; the song kept its previous build.` : e.status === 'done' ? null : e.error,
         href: `/admin/history/${encodeURIComponent(e.id)}`,
         ai: e.aiUsage?.calls ? e.aiUsage : null,
         note: e.fromBuildRecord
