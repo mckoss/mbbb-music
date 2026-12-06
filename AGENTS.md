@@ -271,7 +271,10 @@ file-processing run, newest first, with AI spend totals (this month, last 30
 days, all time; `summarizeAiSpend` in `src/lib/ai-spend.ts`): copies from Google
 Drive (from `data/sync-history/`), LilyPond builds (each opens to
 `/admin/history/<id>`, every file it made with View/Download), and Recover
-Origins runs. Runs are recorded in the gitignored `data/lilypond/history.json`
+Origins runs. A PDF build's entry also keeps `review`: the report's per-part
+OMR notes and, with AI, `aiChanges` — every bar the AI changed (page, bar, OMR
+reading, the model's answer, both as printed; `changes` from `correctPart`),
+listed on its detail page. Runs are recorded in the gitignored `data/lilypond/history.json`
 (`src/lib/server/build-history.ts`; `trackRun` for library-wide runs) when they
 start, after every AI call, and when they finish; the queues are in memory, so
 an entry a previous server process left "running" reads back as "interrupted"

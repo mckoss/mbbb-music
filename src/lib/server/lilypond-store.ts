@@ -35,6 +35,8 @@ export interface OmrPartReport {
   notes: string[];
   skipped?: string;
   failed?: boolean;
+  /** Bars the AI changed after reviewing the part (both readings as printed). */
+  aiChanges?: { page: number; bar: number | null; omr: string | null; ai: string | null }[];
 }
 
 export interface LilypondReport {

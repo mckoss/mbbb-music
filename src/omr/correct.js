@@ -163,6 +163,19 @@ export function validatePage(bars, { time, isFirstPage }) {
 }
 
 /**
+ * One bar the AI changed, both readings as printed (accidentals only where printed).
+ * @typedef {{ page: number, bar: number|null, omr: string|null, ai: string|null }} AiBarChange
+ *   bar: the bar's number in the corrected part (null for an OMR bar the AI dropped);
+ *   omr: null for a bar the AI added.
+ */
+
+/** A bar's notes for comparison, without the time/key tokens OMR repeats on a first bar. */
+const sameNotes = (a, b) => {
+  const norm = (t) => String(t).replace(/(?:^|\s)[TK]-?\d+(?:\/\d+)?(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  return norm(a) === norm(b);
+};
+
+/**
  * Correct one part's OMR MusicXML against its PDF.
  *
  * @param {object} opts
@@ -176,21 +189,23 @@ export function validatePage(bars, { time, isFirstPage }) {
  * @param {{ get: (key: string) => Promise<any>, put: (key: string, value: any) => Promise<unknown> }} [opts.pageCache]
  *   Keeps each page's usable answer, keyed by everything the model was shown, so a
  *   build stopped part-way through a part does not pay for its finished pages again.
- * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number }, reusedPages: number }>}
+ * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number }, reusedPages: number, changes: AiBarChange[] }>}
  */
 export async function correctPart(opts) {
   const log = opts.log ?? (() => {});
   const notes = [];
   const usage = { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
   let reusedPages = 0;
+  /** @type {AiBarChange[]} */
+  const changes = [];
   const partM = opts.xml.match(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/);
-  if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage, reusedPages };
+  if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage, reusedPages, changes };
   const measures = normalizeDivisions([...partM[2].matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]));
   const pages = pagesOf(measures);
   const images = await renderPdfPages(opts.pdfPath);
   if (images.length !== pages.length) {
     notes.push(`AI skipped: OMR found ${pages.length} page(s) but the PDF has ${images.length}.`);
-    return { xml: opts.xml, notes, usage, reusedPages };
+    return { xml: opts.xml, notes, usage, reusedPages, changes };
   }
   const firsts = pageFirstBars(await pdfPageText(opts.pdfPath));
 
@@ -265,6 +280,12 @@ export async function correctPart(opts) {
     // ties here, so the model never has to.
     const resolved = resolvePrinted(call.result.bars.map(String), { fifths: startFifths, tiedIn: tiedIntoPage() });
     const v = validatePage(resolved.bars, { time: startTime, isFirstPage: p === 0 });
+    /** Record answer bar i (placed as bar n) when it differs from what OMR read. */
+    const noteChange = (/** @type {number} */ pg, /** @type {number} */ i, /** @type {number} */ n) => {
+      const orig = origBars[i];
+      if (orig != null && sameNotes(measureToCompact(orig), resolved.bars[i])) return;
+      changes.push({ page: pg + 1, bar: n, omr: orig != null ? printed[idx[i]] : null, ai: String(call.result.bars[i]) });
+    };
     // The printed numbering can disagree with barlines by a bar or two (split or
     // uncounted bars), so a small difference is accepted when every bar checks out.
     const countOk = expectedCount == null || Math.abs(v.parsed.length - expectedCount) <= 2;
@@ -274,7 +295,11 @@ export async function correctPart(opts) {
     if (!v.problems.length && countOk) {
       // Whole page accepted (it may add or remove bars). Pair each new bar with
       // an original by position to keep its layout marks and directions.
-      v.parsed.forEach((pb, i) => out.push({ original: origBars[i] ?? '', text: pb.text }));
+      v.parsed.forEach((pb, i) => {
+        out.push({ original: origBars[i] ?? '', text: pb.text });
+        noteChange(p, i, out.length);
+      });
+      for (let i = v.parsed.length; i < origBars.length; i++) changes.push({ page: p + 1, bar: null, omr: printed[idx[i]], ai: null });
       if (v.parsed.length !== origBars.length) notes.push(`AI page ${p + 1}: ${origBars.length} → ${v.parsed.length} bars.`);
       if (call.result.notes) notes.push(`AI page ${p + 1}: ${call.result.notes}`);
       time = v.timeAfter;
@@ -289,6 +314,7 @@ export async function correctPart(opts) {
         if (bad) out.push(origBars[i]);
         else {
           out.push({ original: origBars[i], text: pb.text });
+          noteChange(p, i, out.length);
           applied++;
         }
       });
@@ -317,8 +343,9 @@ export async function correctPart(opts) {
     }
     return compactToMeasure(item.original, item.text, { number: i + 1, fullBar: barTicks(t[0], t[1]), tiedFrom });
   });
+  notes.push(`AI: changed ${changes.length} of ${measures.length} bars.`);
   notes.push(`AI: ${usage.calls} call${usage.calls === 1 ? '' : 's'}, $${usage.cost.toFixed(2)}.`);
   if (reusedPages) notes.push(`AI: ${reusedPages} page${reusedPages === 1 ? '' : 's'} reused from an earlier build (no charge).`);
   const body = `\n${rebuilt.join('\n')}\n`;
-  return { xml: opts.xml.replace(partM[0], `${partM[1]}${body}${partM[3]}`), notes, usage, reusedPages };
+  return { xml: opts.xml.replace(partM[0], `${partM[1]}${body}${partM[3]}`), notes, usage, reusedPages, changes };
 }

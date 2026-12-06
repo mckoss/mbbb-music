@@ -138,6 +138,8 @@ ${bar(4, note('F', 4, 'whole'))}
   const measures = [...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]);
   assert.deepEqual(measures.map(measureToCompact), ['T4/4 C5w', 'D5h D5h', 'E5w', 'F5w']);
   assert.ok(r.notes.some((n) => /page 1: fixed bar 2/.test(n)));
+  assert.deepEqual(r.changes, [{ page: 1, bar: 2, omr: 'D5h', ai: 'D5h D5h' }], 'only the bar the AI changed, unchanged bars and kept OMR bars left out');
+  assert.ok(r.notes.includes('AI: changed 1 of 4 bars.'));
   assert.ok(r.notes.some((n) => /page 2: applied 1 of 2 bars/.test(n)), 'the bad bar kept its OMR reading');
   assert.equal(r.usage.calls, 2);
   assert.equal(live.length, 2, 'live usage after every call');
@@ -269,4 +271,7 @@ ${bar(4, fnote(0, 4, 'whole'))}
   assert.match(sent[0], /1\. T4\/4 K-4 Fb3w\n2\. F3w/);
   // Its answer is resolved: the flat carries in the bar, over ties, and across the page turn.
   assert.deepEqual(measures.map((m) => measureToCompact(m).replace(/^T4\/4 K-4 /, '')), ['Fb3h Fb3h~', 'Fb3h Fb3h~', 'Fb3h F3h', 'F3w']);
+  // Changes are reported as printed, the model's own text beside the OMR reading.
+  assert.deepEqual(r.changes[0], { page: 1, bar: 1, omr: 'T4/4 K-4 Fb3w', ai: 'K-4 Fb3h F3h~' });
+  assert.equal(r.changes.length, 3, 'bar 4 (F3w) matches what OMR read');
 });

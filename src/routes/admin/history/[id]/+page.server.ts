@@ -34,6 +34,7 @@ export function load({ locals, params }) {
       force: Boolean(e.force),
       fromBuildRecord: Boolean(e.fromBuildRecord),
     },
+    review: e.review ?? [],
     files,
   };
 }

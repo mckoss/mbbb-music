@@ -42,6 +42,48 @@
     <p><a href={`/library-status/generated-scores/${e.slug}?from=${encodeURIComponent(from)}`}>Open the song’s Generated page</a></p>
   </header>
 
+  {#if data.review.length}
+    <div class="panel review">
+      <h3>Reading the part PDFs{#if data.review.some((r) => r.aiChanges)}{' '}— what the AI changed{/if}</h3>
+      <p class="muted small">
+        Readings are as printed: an accidental only where one is printed (n = natural). Bar numbers count from the
+        start of the part.
+      </p>
+      {#each data.review as r, i (i)}
+        <details open={(r.aiChanges?.length ?? 0) > 0 && (r.aiChanges?.length ?? 0) <= 12}>
+          <summary>
+            <strong>{r.part}</strong>
+            <span class="muted small">
+              {#if r.skipped}skipped{:else if r.failed}could not be read{:else}{r.bars} bars{#if r.aiChanges}{' · '}AI changed {r.aiChanges.length}{/if}{/if}
+            </span>
+          </summary>
+          {#if r.notes.length}
+            <ul class="notes">
+              {#each r.notes as n, j (j)}<li>{n}</li>{/each}
+            </ul>
+          {/if}
+          {#if r.aiChanges?.length}
+            <div class="table-wrap">
+              <table class="changes">
+                <thead><tr><th>Page</th><th>Bar</th><th>OMR read</th><th>AI wrote</th></tr></thead>
+                <tbody>
+                  {#each r.aiChanges as c, j (j)}
+                    <tr>
+                      <td>{c.page}</td>
+                      <td>{c.bar ?? '—'}</td>
+                      <td><code>{c.omr ?? '(added)'}</code></td>
+                      <td><code>{c.ai ?? '(removed)'}</code></td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {/if}
+        </details>
+      {/each}
+    </div>
+  {/if}
+
   {#if data.files.length}
     {#each GROUPS as [key, label] (key)}
       {@const group = data.files.filter((f) => groupOf(f) === key)}
@@ -149,5 +191,44 @@
   .links {
     display: flex;
     gap: 16px;
+  }
+  .review details {
+    padding: 8px 0;
+  }
+  .review details + details {
+    border-top: 1px solid var(--line);
+  }
+  .review summary {
+    cursor: pointer;
+    min-height: 32px;
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .notes {
+    margin: 6px 0;
+    padding-left: 18px;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .table-wrap {
+    overflow-x: auto;
+  }
+  .changes {
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    width: 100%;
+  }
+  .changes th,
+  .changes td {
+    text-align: left;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .changes code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>
