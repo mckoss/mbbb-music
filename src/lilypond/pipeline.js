@@ -134,6 +134,7 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @param {string} opts.workDir    Empty scratch directory.
  * @param {string[]} [opts.formats]  Part formats (default letter + lyre).
  * @param {boolean} [opts.audio]   Render the MP3 (default true).
+ * @param {boolean} [opts.altoHorn]  Add E♭ alto horn parts transcribed from the trombones.
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
  * @returns {Promise<{ outputs: PipelineOutput[], report: PipelineReport }>}
@@ -188,6 +189,8 @@ export async function convertMscz(opts) {
  * @param {string} opts.workDir
  * @param {string|null} [opts.referenceMidi]  MIDI to check against (MuseScore's).
  * @param {boolean} [opts.parts]         Engrave per-part PDFs (default true).
+ * @param {boolean} [opts.altoHorn]      Also engrave E♭ alto horn parts made
+ *                                       from the trombone parts (derive.js).
  * @param {string[]} [opts.formats]
  * @param {boolean} [opts.audio]
  * @param {string[]} [opts.warnings]     Warnings collected so far.
@@ -215,7 +218,7 @@ export async function renderMusicXml(opts) {
   await writeFile(markedPath, markCues(xml));
   const convertedPath = join(workDir, 'converted.ly');
   await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
-  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts), swing: readSwing(xml) };
+  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) }), swing: readSwing(xml) };
   log(`Planned ${src.parts.length} parts${src.swing ? ` (swing ${src.swing.first}:${src.swing.second})` : ''}`);
 
   // Render with LilyPond.
@@ -279,7 +282,12 @@ export async function renderMusicXml(opts) {
     outputs,
     report: {
       title,
-      parts: src.parts.map((p) => ({ name: p.name, slug: p.slug, drums: p.drums })),
+      parts: src.parts.map((p) => ({
+        name: p.name,
+        slug: p.slug,
+        drums: p.drums,
+        ...(p.derivedFrom ? { derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 } : {}),
+      })),
       checks,
       passed,
       warnings,

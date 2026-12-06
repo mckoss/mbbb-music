@@ -41,7 +41,15 @@ export interface LilypondReport {
   omr?: OmrPartReport[];
   /** AI correction pass usage, when it ran. */
   ai?: { model: string; calls: number; inputTokens: number; outputTokens: number; cost: number };
-  parts: { name: string; slug: string; drums: boolean }[];
+  parts: {
+    name: string;
+    slug: string;
+    drums: boolean;
+    /** A part made from another (alto horn from trombone), with its range-fit notes. */
+    derivedFrom?: string;
+    moved?: { from: number; to: number; octaves: number }[];
+    outOfRange?: number;
+  }[];
   checks: PartCheck[] | null;
   passed: boolean;
   warnings: string[];

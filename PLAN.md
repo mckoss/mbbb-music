@@ -247,6 +247,12 @@ or half that with the Batch API.
    a `.mscz` master, using the deterministic transposition table and
    range-fitting, delivered as letter and lyre PDFs (and to the Drive export
    folder). The one alto-sax-to-trumpet need is PDF-only, so it waits for OMR.
+   *Done v1.73.0:* a LilyPond build of a song with no alto horn part of its own
+   adds "Alto Horn E♭ (from Trombone N)" parts (Letter + Lyre) for each tenor
+   trombone: up a major sixth in treble clef, each phrase (notes between rests)
+   moved by an octave when that keeps more of it in G3–G5 written. The build
+   report lists moved bars and notes still out of range. Horn parts stay out of
+   the full score and band MP3. Drive export waits on the export-folder work.
 3. **Private scores repository** (owner approval needed to create it and its
    bot credentials): layout above, templates, `fixups/`, CI that compiles every
    changed song and runs the MIDI check.

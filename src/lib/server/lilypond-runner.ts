@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { convertMscz } from '../../lilypond/pipeline.js';
+import { needsAltoHorn } from '../../lilypond/derive.js';
 import { buildFromPdfs } from '../../omr/pipeline.js';
 import { selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
@@ -137,7 +138,14 @@ async function runJob(job: Job) {
   try {
     const { outputs, report } =
       plan.kind === 'mscz'
-        ? await convertMscz({ input: casPath(plan.masterSha), songSlug, title: tune.title, workDir: join(workDir, 'build'), log: say })
+        ? await convertMscz({
+            input: casPath(plan.masterSha),
+            songSlug,
+            title: tune.title,
+            workDir: join(workDir, 'build'),
+            altoHorn: needsAltoHorn(plan.tune as Parameters<typeof needsAltoHorn>[0]),
+            log: say,
+          })
         : await buildFromPdfs({
             parts: plan.parts.map((p) => ({ pdfPath: casPath(p.sha256), name: p.name, instrumentSlug: p.instrumentSlug, key: p.key })),
             songSlug,
