@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { matchClose, topLevelBlocks, musicVariables, staves, parseConverted, midiTempo } from '../src/lilypond/lyparse.js';
 import { keyNone, layoutBreaks, drumify, drumStaff, nameMarkup, setInstrumentName, drumFamily, drumNamer, GM_DRUM_NAMES } from '../src/lilypond/fixups.js';
-import { readParts, readTitle } from '../src/lilypond/musicxml.js';
+import { readParts, readTitle, fixRests } from '../src/lilypond/musicxml.js';
 import { planSong, partSlug, fullScoreLy, partLy, midiLy, scoreStaffSize } from '../src/lilypond/generate.js';
 import { parseMidi, compareMidi } from '../src/lilypond/midi.js';
 import { lilypondEntries, outputType, LILYPOND_SOURCE } from '../src/lilypond/catalog-entries.js';
@@ -409,4 +409,28 @@ test('cue notes print small and stay out of the MIDI', { skip: !hasLilypond && '
   assert.ok(existsSync(join(dir, 'part.pdf')));
   const played = parseMidi(readFileSync(join(dir, 'band.midi'))).tracks.flatMap((t) => t.notes.map((n) => n.note));
   assert.deepEqual(played.sort(), [72, 79], 'only the real C and G sound');
+});
+
+
+// A bar musicxml2ly used to crash on: three quarters, then a typeless rest whose
+// length (47 of 48 ticks) is no single note value.
+const ODD_REST = (rest) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${'<note><pitch><step>C</step><octave>5</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type></note>'.repeat(3)}${rest}</measure>
+<measure number="2"><note><rest measure="yes"/><duration>192</duration><voice>1</voice></note></measure></part></score-partwise>`;
+
+test('fixRests types odd rests and keeps full-bar rests', () => {
+  const out = fixRests(ODD_REST('<note><rest measure="yes"/><duration>47</duration><voice>1</voice></note>'));
+  const bar1 = out.match(/<measure number="1">[\s\S]*?<\/measure>/)[0];
+  const rests = [...bar1.matchAll(/<note><rest\/><duration>(\d+)<\/duration><voice>1<\/voice><type>(\w+)<\/type>/g)];
+  assert.deepEqual(rests.map((r) => r[2]), ['eighth', '32nd'], 'a dotted eighth and a dotted 32nd');
+  assert.equal(rests.reduce((t, r) => t + Number(r[1]), 0), 47, 'timing is kept exactly');
+  assert.match(out, /<measure number="2"><note><rest measure="yes"\/><duration>192<\/duration>/, 'a full-bar rest is left alone');
+  assert.match(fixRests('<part><measure><note><duration>19.2</duration></note></measure></part>'), /<duration>19<\/duration>/);
+});
+
+test('musicxml2ly converts a bar with an odd typeless rest once fixed', { skip: !hasLilypond && 'LilyPond not installed' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-fixrests-'));
+  writeFileSync(join(dir, 'in.musicxml'), fixRests(ODD_REST('<note><rest/><duration>47</duration><voice>1</voice></note>')));
+  execFileSync('musicxml2ly', ['--absolute', '-o', join(dir, 'out.ly'), join(dir, 'in.musicxml')], { stdio: 'ignore' });
+  assert.ok(existsSync(join(dir, 'out.ly')));
 });

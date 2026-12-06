@@ -159,3 +159,67 @@ export function markCues(xml) {
     return note.slice(0, at) + tag + note.slice(at);
   });
 }
+
+const REST_TYPES = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th', '128th'];
+
+/**
+ * Typed rests (with dots) adding up to `duration` divisions, longest first.
+ * A remainder too short for a 128th is folded into the last rest's duration,
+ * so the bar's timing stays exact.
+ */
+function restPieces(duration, divisions) {
+  const values = [];
+  REST_TYPES.forEach((type, k) => {
+    const base = (divisions * 4) / 2 ** k;
+    values.push({ type, dots: 1, len: base * 1.5 }, { type, dots: 0, len: base });
+  });
+  const usable = values.filter((v) => Number.isInteger(v.len) && v.len > 0).sort((a, b) => b.len - a.len);
+  const pieces = [];
+  let left = duration;
+  for (const v of usable) {
+    while (left >= v.len) {
+      pieces.push({ ...v });
+      left -= v.len;
+    }
+  }
+  if (!pieces.length) return [{ type: '128th', dots: 0, len: duration }];
+  pieces[pieces.length - 1].len += left;
+  return pieces;
+}
+
+/**
+ * Make every rest something musicxml2ly can write. It crashes on a rest with
+ * no <type> whose length isn't one note value (an OMR rounding leftover, or a
+ * padding bar), and on a fractional <duration>. A typeless whole-bar rest that
+ * fills its bar is left alone (musicxml2ly writes it as R); any other typeless
+ * rest becomes typed rests adding up to its length, so timing never changes;
+ * fractional durations are rounded.
+ *
+ * @param {string} xml  score-partwise MusicXML
+ * @returns {string}
+ */
+export function fixRests(xml) {
+  let out = xml.replace(/<duration>\s*(\d+\.\d+)\s*<\/duration>/g, (_, n) => `<duration>${Math.round(Number(n))}</duration>`);
+  out = out.replace(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/g, (_, open, body, close) => {
+    let divisions = 1;
+    let beats = 4;
+    let beatType = 4;
+    const fixed = body.replace(/<measure\b[\s\S]*?<\/measure>/g, (m) => {
+      divisions = Number(m.match(/<divisions>\s*(\d+)/)?.[1] ?? divisions);
+      beats = Number(m.match(/<beats>\s*(\d+)/)?.[1] ?? beats);
+      beatType = Number(m.match(/<beat-type>\s*(\d+)/)?.[1] ?? beatType);
+      const bar = Math.round((divisions * beats * 4) / beatType);
+      return m.replace(/<note\b[^>]*>(?:(?!<\/note>)[\s\S])*<\/note>/g, (n) => {
+        if (!/<rest\b/.test(n) || /<type\b/.test(n) || /<grace\b/.test(n) || /<chord\s*\/>/.test(n)) return n;
+        const duration = Number(n.match(/<duration>\s*(\d+)\s*<\/duration>/)?.[1] ?? 0);
+        if (!duration || (duration === bar && /<rest\b[^>]*measure="yes"/.test(n))) return n;
+        const keep = ['voice', 'staff'].map((t) => n.match(new RegExp(`<${t}>[\\s\\S]*?</${t}>`))?.[0] ?? '').join('');
+        return restPieces(duration, divisions)
+          .map((p) => `<note><rest/><duration>${p.len}</duration>${keep}<type>${p.type}</type>${p.dots ? '<dot/>' : ''}</note>`)
+          .join('');
+      });
+    });
+    return open + fixed + close;
+  });
+  return out;
+}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { systemStartNumbers, repairMeasures, transposeFor, prepPart, mergeParts, findTempo } from '../src/omr/score.js';
+import { systemStartNumbers, repairMeasures, transposeFor, prepPart, mergeParts, findTempo, lastBarLength } from '../src/omr/score.js';
 import { selectPdfParts } from '../src/omr/select-parts.js';
 
 // Synthetic OMR output: 4/4, divisions 1. System 1 = bars 1-2 where bar 2 is a
@@ -71,6 +71,16 @@ test('mergeParts pads short parts and sets a tempo when none was read', () => {
   assert.deepEqual(parts.map((p) => measuresOf(p[2]).length), [6, 6]);
   assert.ok(notes.some((n) => /^Alto: 2 bars shorter/.test(n)));
   assert.equal(findTempo(measuresOf(parts[0][2])), 96);
+});
+
+test('padding bars are whole-bar rests as long as the part\'s own bar', () => {
+  const bar = (n, extra = '') => `<measure number="${n}">${extra}<note><pitch><step>C</step><octave>5</octave></pitch><duration>36</duration><voice>1</voice><type>half</type><dot/></note></measure>`;
+  const short = { id: 'P1', name: 'Short', scorePart: '<score-part id="P1"><part-name>Short</part-name></score-part>', measures: [bar(1, '<attributes><divisions>12</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>')] };
+  const long = { ...short, id: 'P2', name: 'Long', measures: [bar(1), bar(2), bar(3)] };
+  assert.equal(lastBarLength(short.measures), 36);
+  const { xml } = mergeParts([short, long], { title: 'T' });
+  const p1 = xml.match(/<part id="P1">([\s\S]*?)<\/part>/)[1];
+  assert.equal((p1.match(/<rest measure="yes"\/><duration>36<\/duration>/g) ?? []).length, 2);
 });
 
 test('selectPdfParts picks one Letter PDF per part, in score order', () => {
