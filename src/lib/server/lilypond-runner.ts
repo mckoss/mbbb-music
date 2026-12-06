@@ -160,7 +160,9 @@ async function runJob(job: Job) {
     const stored: LilypondOutput[] = [];
     for (const o of outputs) {
       const { sha256, size } = await storeBlob(o.path);
-      stored.push({ sha256, size, name: o.name, kind: o.kind, ...(o.format ? { format: o.format } : {}), ...(o.part ? { part: o.part } : {}) });
+      stored.push({ sha256, size, name: o.name, kind: o.kind, ...(o.format ? { format: o.format } : {}), ...(o.part ? { part: o.part } : {}),
+        ...(o.transposition ? { transposition: o.transposition } : {}),
+      });
     }
     recordBuild(job.slug, {
       title: tune.title,

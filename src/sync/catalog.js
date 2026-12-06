@@ -518,6 +518,9 @@ function dedupeParts(parts, pri) {
  * @property {CatalogPart[]} parts        Per-instrument PDF parts.
  * @property {CatalogPart[]} hiddenParts  Admin-hidden instrument associations.
  * @property {CatalogAsset[]} unclassified Shared charts needing notation review.
+ * @property {Array<CatalogAsset & { from: string, to: string, partNumber: number|null, format: string, draft?: boolean }>} transpositions
+ *   Another instrument's part transposed for reading (e.g. alto sax read on
+ *   trumpet), offered beside its source part, never as a part.
  * @property {CatalogAsset[]} scores      Instrument-less true PDFs (full/band scores).
  * @property {CatalogAsset[]} notes       Google Docs/Sheets exported to PDF — viewable
  *                                        notes/chord sheets, never a printable score.
@@ -816,7 +819,7 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
   const getSong = (slug, title) => {
     let song = bySong.get(slug);
     if (!song) {
-      song = { slug, title, lastModified: null, parts: [], scores: [], notes: [], audio: [], musescore: [], images: [], files: [], unreachable: [], masked: [], hiddenParts: [], unclassified: [] };
+      song = { slug, title, lastModified: null, parts: [], scores: [], notes: [], audio: [], musescore: [], images: [], files: [], unreachable: [], masked: [], hiddenParts: [], unclassified: [], transpositions: [] };
       bySong.set(slug, song);
     }
     return song;
@@ -847,6 +850,20 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
       ...(e.partPages && Object.keys(e.partPages).length ? { partPages: e.partPages } : {}),
     };
     const at = effectiveAssetType(e);
+    // Another instrument's part transposed for reading (an app build): offered
+    // beside its source part as a "read as" option, never as a part itself.
+    if (at === 'pdf' && e.transposition) {
+      const { from, to, partNumber, format } = e.transposition;
+      song.transpositions.push({
+        ...asset,
+        from,
+        to,
+        partNumber: partNumber ?? null,
+        format: format || 'letter',
+        ...(e.sourceFolderLabel === 'lilypond-omr' ? { draft: true } : {}),
+      });
+      return;
+    }
     // Derive shared descriptors at read time too, so existing manifests benefit
     // immediately on deployment without requiring a Drive refresh.
     const detectedShared = at === 'pdf' ? sharedPartMetadata(e.originalName, song.title) : null;

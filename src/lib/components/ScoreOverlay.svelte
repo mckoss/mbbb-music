@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { instrumentSlug, printFormat, type PrintFormat } from '$lib/stores';
   import type { Catalog } from '$lib/types';
-  import { viewableDocs, partsForFormat } from '$lib/resolve';
+  import { viewableDocs, partsForFormat, transpositionsFor } from '$lib/resolve';
   import { instrumentDisplay, audioLabel, stripCopyOf, partShortLabel } from '$lib/format';
   import { assetIndexFor, urlForSha } from '$lib/asset-urls';
   import { youtubeId, youtubeThumb } from '$lib/youtube';
@@ -80,9 +80,31 @@
   const instruments = $derived(catalog?.instruments ?? []);
   const instObj = $derived(instruments.find((i) => i.slug === instrument) ?? null);
   const instLabel = $derived(instObj ? instrumentDisplay(instObj.label, instObj.key) : instrument);
+  const instName = (slug: string) => {
+    const i = instruments.find((x) => x.slug === slug);
+    return i ? instrumentDisplay(i.label, i.key) : slug;
+  };
+
+  // "Read as": the part transposed for another instrument (e.g. an alto sax
+  // part for a trumpet player filling in). Kept out of the Part picker so it
+  // doesn't fill up with translations; ?as=<instrument> picks one.
+  const currentPart = $derived(currentIsPart ? (parts.find((p) => p.sha256 === current?.sha) ?? null) : null);
+  const readAsOptions = $derived(tune ? transpositionsFor(tune, currentPart, format) : []);
+  const readAs = $derived(readAsOptions.find((x) => x.to === params.get('as')) ?? null);
+  // The PDF actually on screen: the transposition when one is chosen.
+  const shownSha = $derived(readAs?.sha256 ?? current?.sha ?? '');
+  const readAsLabel = $derived(readAs ? `for ${instName(readAs.to)}${readAs.draft ? ' (draft)' : ''}` : '');
+
+  function setReadAs(to: string) {
+    const p = new URLSearchParams(page.url.search);
+    if (to) p.set('as', to);
+    else p.delete('as');
+    goto(`?${p}`, { replaceState: true, keepFocus: true, noScroll: true });
+  }
+
   // "Trumpet · 1st · Letter" — quiet context line under the song title.
   const caption = $derived(
-    [instLabel, current?.label, format === 'lyre' ? 'Lyre' : 'Letter'].filter(Boolean).join(' · ')
+    [instLabel, current?.label, readAsLabel, format === 'lyre' ? 'Lyre' : 'Letter'].filter(Boolean).join(' · ')
   );
 
   // Where the pager jumped inside a whole-band chart, reported by PdfPager once it
@@ -133,6 +155,7 @@
     if (!tune) return [];
     const out: DlItem[] = [];
     if (current && current.kind === 'part') out.push({ sha: current.sha, label: 'This part (PDF)' });
+    for (const x of readAsOptions) out.push({ sha: x.sha256, label: `This part for ${instName(x.to)}${x.draft ? ' (draft)' : ''} (PDF)` });
     tune.scores.forEach((s, i) =>
       out.push({ sha: s.sha256, label: `Full score${tune!.scores.length > 1 ? ` ${i + 1}` : ''} (PDF)` })
     );
@@ -182,6 +205,7 @@
     const p = new URLSearchParams(page.url.search);
     p.set('instrument', slug);
     p.delete('part'); // a part number is meaningless for a different instrument
+    p.delete('as');
     goto(`?${p}`, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
@@ -223,7 +247,7 @@
   function print() {
     if (browser && current) {
       track('print', tune?.title ?? null, instrument);
-      window.open(openUrl(current.sha), '_blank', 'noopener');
+      window.open(openUrl(shownSha), '_blank', 'noopener');
     }
     filesOpen = false;
   }
@@ -245,6 +269,14 @@
           selectedPart={current?.sha ?? ''}
           onPartChange={setPart}
         />
+        {#if readAsOptions.length}
+          <select class="read-as-mini" value={readAs?.to ?? ''} onchange={(e) => setReadAs(e.currentTarget.value)} aria-label="Read as">
+            <option value="">As written</option>
+            {#each readAsOptions as x (x.sha256)}
+              <option value={x.to}>For {instName(x.to)}{x.draft ? ' (draft)' : ''}</option>
+            {/each}
+          </select>
+        {/if}
       </div>
     {:else if !isScore}
       <!-- Perform: minimal chrome — just a floating back arrow (top-left) that
@@ -252,6 +284,18 @@
            always wins a tap, on a solid pill so it stays visible over a white
            score page. -->
       <button class="back floating-back" onclick={() => setMode('score')} aria-label="Back to Score view" title="Back to Score view">←</button>
+      {#if readAsOptions.length}
+        <!-- One tap flips between the part as written and its transposition
+             (the first target; today only alto sax → trumpet exists). -->
+        <button
+          class="floating-read-as"
+          onclick={() => setReadAs(readAs ? '' : readAsOptions[0].to)}
+          aria-pressed={Boolean(readAs)}
+          title={readAs ? 'Show the part as written' : `Show this part for ${instName(readAsOptions[0].to)}`}
+        >
+          {readAs ? `✓ For ${instName(readAs.to)}` : `Read for ${instName(readAsOptions[0].to)}`}
+        </button>
+      {/if}
       {#if startNote}
         <!-- Perform keeps no permanent chrome, so the jump announces itself once
              and fades: enough to confirm the viewer landed on the right part
@@ -295,6 +339,17 @@
             <select value={current?.sha ?? ''} onchange={(e) => setPart(e.currentTarget.value)}>
               {#each partOptions as o (o.sha)}
                 <option value={o.sha}>{o.label}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if readAsOptions.length}
+          <label class="fmt">
+            <span class="eyebrow">Read as</span>
+            <select value={readAs?.to ?? ''} onchange={(e) => setReadAs(e.currentTarget.value)}>
+              <option value="">As written ({instLabel})</option>
+              {#each readAsOptions as x (x.sha256)}
+                <option value={x.to}>For {instName(x.to)}{x.draft ? ' (draft)' : ''}</option>
               {/each}
             </select>
           </label>
@@ -352,11 +407,16 @@
 
     <div class="stage">
       {#if current}
+        {#if readAs?.draft && isScore}
+          <p class="draft-note">
+            Draft: this transposition was read from the band’s PDF by machine. Check it against the part as written.
+          </p>
+        {/if}
         <PdfPager
-          sha={current.sha}
-          title={`${title} — ${current.label}`}
+          sha={shownSha}
+          title={`${title} — ${current.label}${readAsLabel ? ` ${readAsLabel}` : ''}`}
           tap={immersive}
-          openHref={openUrl(current.sha)}
+          openHref={openUrl(shownSha)}
           instrument={currentIsPart ? '' : instrument}
           partPages={current.asset?.partPages}
           bind:partStart
@@ -759,12 +819,46 @@
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   }
 
+  /* Perform's "read as" toggle sits beside the back arrow, the same pill. */
+  .floating-read-as {
+    position: absolute;
+    top: 12px;
+    left: 68px;
+    z-index: 10;
+    padding: 0 14px;
+    color: #fffdf7;
+    border: 1px solid rgba(255, 253, 247, 0.35);
+    background: rgba(32, 33, 36, 0.92);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+
+  .floating-read-as[aria-pressed='true'] {
+    background: #8a5a00;
+    border-color: #d4a017;
+  }
+
+  .read-as-mini {
+    flex: none;
+    max-width: 11rem;
+  }
+
+  .draft-note {
+    margin: 8px 16px 0;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: rgba(212, 160, 23, 0.18);
+    color: #f5deb3;
+    font-size: 0.82rem;
+  }
+
   @media print {
     .bar,
     .pickers,
     .player-row,
     .immersive-bar,
-    .floating-back {
+    .floating-back,
+    .floating-read-as,
+    .draft-note {
       display: none;
     }
 

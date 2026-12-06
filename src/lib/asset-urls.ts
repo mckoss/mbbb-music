@@ -43,6 +43,7 @@ interface TuneLike {
   parts: PartLike[];
   scores: AssetLike[];
   unclassified?: AssetLike[];
+  transpositions?: { sha256: string; from: string; to: string; partNumber: number | null; format: string }[];
   notes: AssetLike[];
   audio: AssetLike[];
   musescore: AssetLike[];
@@ -163,6 +164,13 @@ function addTune(idx: AssetIndex, t: TuneLike): void {
   // downloadable music — without a path here they'd fall back to a bare /blob/<sha>
   // URL with no filename, which is how they went missing from the viewer.
   for (const u of t.unclassified ?? []) place(idx, `score/${song}`, stem(u, 'band-chart'), 'pdf', u.sha256, `${song}-${stem(u, 'band-chart')}`);
+  // "Read as" transpositions: `alto-sax-part1-for-trumpet[-lyre]`.
+  for (const x of t.transpositions ?? []) {
+    const bits = [x.from, x.partNumber != null ? `part${x.partNumber}` : '', 'for', x.to];
+    const base = bits.filter(Boolean).join('-');
+    const lyre = x.format && x.format !== 'letter' ? `-${slugify(x.format)}` : '';
+    place(idx, `score/${song}`, `${base}${lyre}`, 'pdf', x.sha256, `${song}-${base}-${slugify(x.format || 'letter')}`);
+  }
   for (const n of t.notes) place(idx, `score/${song}`, `notes-${stem(n, 'notes')}`, 'pdf', n.sha256, `${song}-notes-${stem(n, 'notes')}`);
 
   // MuseScore source.

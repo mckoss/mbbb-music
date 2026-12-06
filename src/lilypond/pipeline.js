@@ -112,6 +112,8 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @property {'score'|'part'|'audio'|'source'} kind
  * @property {string} [format] letter | lyre
  * @property {string} [part]   Part display name.
+ * @property {{ from: string, to: string, partNumber: number | null }} [transposition]
+ *   Another instrument's part, transposed to be read on `to`.
  */
 
 /**
@@ -191,6 +193,9 @@ export async function convertMscz(opts) {
  * @param {boolean} [opts.parts]         Engrave per-part PDFs (default true).
  * @param {boolean} [opts.altoHorn]      Also engrave E♭ alto horn parts made
  *                                       from the trombone parts (derive.js).
+ * @param {boolean} [opts.saxTrumpet]    Engrave a B♭ trumpet transposition of
+ *                                       each alto sax part (default true, even
+ *                                       for a draft).
  * @param {string[]} [opts.formats]
  * @param {boolean} [opts.audio]
  * @param {string[]} [opts.warnings]     Warnings collected so far.
@@ -202,7 +207,10 @@ export async function convertMscz(opts) {
 export async function renderMusicXml(opts) {
   const { xmlPath, songSlug, workDir } = opts;
   const log = opts.log ?? (() => {});
-  const formats = opts.parts === false ? [] : (opts.formats ?? Object.keys(LY_FORMATS));
+  const formats = opts.formats ?? Object.keys(LY_FORMATS);
+  // A draft (parts: false) still engraves transpositions: they read the draft's
+  // own sax line for another instrument and never stand in for a band part.
+  const engraves = (p) => opts.parts !== false || Boolean(p.transposition);
   const tools = toolPaths(opts.env);
   const warnings = opts.warnings ?? [];
   await mkdir(workDir, { recursive: true });
@@ -218,7 +226,7 @@ export async function renderMusicXml(opts) {
   await writeFile(markedPath, markCues(xml));
   const convertedPath = join(workDir, 'converted.ly');
   await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
-  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) }), swing: readSwing(xml) };
+  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false, saxTrumpet: opts.saxTrumpet !== false }), swing: readSwing(xml) };
   log(`Planned ${src.parts.length} parts${src.swing ? ` (swing ${src.swing.first}:${src.swing.second})` : ''}`);
 
   // Render with LilyPond.
@@ -229,8 +237,15 @@ export async function renderMusicXml(opts) {
   const scoreSource = fullScoreLy(src, title);
   const jobs = [
     { base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score' },
-    ...src.parts.flatMap((p) =>
-      formats.map((f) => ({ base: `${songSlug}-${p.slug}-${f}`, source: partLy(src, p, title, f), kind: 'part', format: f, part: p.name })),
+    ...src.parts.filter(engraves).flatMap((p) =>
+      formats.map((f) => ({
+        base: `${songSlug}-${p.slug}-${f}`,
+        source: partLy(src, p, title, f),
+        kind: 'part',
+        format: f,
+        part: p.name,
+        ...(p.transposition ? { transposition: p.transposition } : {}),
+      })),
     ),
   ];
   log(`Engraving ${jobs.length} PDF${jobs.length === 1 ? '' : 's'}`);
@@ -238,7 +253,14 @@ export async function renderMusicXml(opts) {
     try {
       const path = await compile(tools, outDir, j.base, j.source);
       await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate });
-      outputs.push({ path, name: `${j.base}.pdf`, kind: j.kind, format: j.format, ...(j.kind === 'part' ? { part: j.part } : {}) });
+      outputs.push({
+        path,
+        name: `${j.base}.pdf`,
+        kind: j.kind,
+        format: j.format,
+        ...(j.kind === 'part' ? { part: j.part } : {}),
+        ...(j.transposition ? { transposition: j.transposition } : {}),
+      });
     } catch (err) {
       warnings.push(String(err.message || err));
     }
@@ -287,6 +309,7 @@ export async function renderMusicXml(opts) {
         slug: p.slug,
         drums: p.drums,
         ...(p.derivedFrom ? { derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 } : {}),
+        ...(p.transposition ? { transposition: p.transposition } : {}),
       })),
       checks,
       passed,

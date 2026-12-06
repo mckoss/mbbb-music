@@ -1,4 +1,4 @@
-import type { Tune, CatalogPart, CatalogAsset } from './types';
+import type { Tune, CatalogPart, CatalogAsset, Transposition } from './types';
 import type { PrintFormat } from './stores';
 import { partOptionLabel, partShortLabel, stripCopyOf } from './format.js';
 
@@ -43,6 +43,30 @@ export function olderPartsFor(tune: Tune, instrumentSlug: string, printFormat: P
     );
   const inFormat = all.filter((p) => p.format === printFormat);
   return inFormat.length > 0 ? inFormat : all;
+}
+
+/**
+ * "Read as" options for a part being viewed: the song's transpositions of that
+ * instrument's part number for other instruments (e.g. Alto sax 1 for trumpet),
+ * one per target instrument, in the print format when there is one. A part with
+ * no number matches an unnumbered transposition, or the only one there is.
+ */
+export function transpositionsFor(
+  tune: Tune,
+  part: { instrumentSlug: string; partNumber: number | null } | null,
+  printFormat: PrintFormat
+): Transposition[] {
+  if (!part) return [];
+  const all = (tune.transpositions ?? []).filter((x) => x.from === part.instrumentSlug);
+  const numbers = new Set(all.map((x) => x.partNumber));
+  const want = part.partNumber ?? (numbers.size === 1 ? [...numbers][0] : null);
+  const matching = all.filter((x) => x.partNumber === want || (numbers.size === 1 && part.partNumber == null));
+  const byTarget = new Map<string, Transposition>();
+  for (const x of matching) {
+    const have = byTarget.get(x.to);
+    if (!have || (have.format !== printFormat && x.format === printFormat)) byTarget.set(x.to, x);
+  }
+  return [...byTarget.values()];
 }
 
 /**

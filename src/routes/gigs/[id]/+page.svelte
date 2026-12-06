@@ -21,7 +21,7 @@
   import { gigCalendar, googleEventUrl } from '$lib/ics';
   import type { Catalog, Tune } from '$lib/types';
   import { instrumentSlug, printFormat, type PrintFormat } from '$lib/stores';
-  import { activePdfs, activeScore, activeScoreForRun, partsForFormat } from '$lib/resolve';
+  import { activePdfs, activeScore, activeScoreForRun, partsForFormat, transpositionsFor } from '$lib/resolve';
   import { partChoices } from '$lib/stores';
   import { preferenceKey } from '$lib/part-preferences';
   import { instrumentDisplay, partOptionLabel, partShortLabel } from '$lib/format';
@@ -264,7 +264,17 @@
 
   // Inputs for the offline-download control: the resolved chart hashes plus
   // human labels for the chosen instrument/format.
-  const offlineShas = $derived(downloads.map((d) => d.sha));
+  // Each part's "read as" transpositions (alto sax for trumpet) come along, so
+  // a player filling in can switch to one in Perform without a connection.
+  const offlineShas = $derived.by(() => {
+    const out = downloads.map((d) => d.sha);
+    for (const d of downloads) {
+      const tune = bySlug.get(d.slug);
+      const part = tune?.parts.find((p) => p.sha256 === d.sha) ?? null;
+      if (tune) for (const x of transpositionsFor(tune, part, format)) if (!out.includes(x.sha256)) out.push(x.sha256);
+    }
+    return out;
+  });
 
   // Every recording across the gig (de-duped) so offline practice has playback.
   // Audio isn't instrument-specific, so this is independent of the chosen part.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isTromboneSource, hornName, scanNotes, rangeFit, hornVoice, needsAltoHorn, ALTO_HORN_RANGE, HORN_FROM_TROMBONE } from '../src/lilypond/derive.js';
+import { isTromboneSource, isAltoSaxSource, hornName, trumpetName, scanNotes, rangeFit, hornVoice, trumpetVoice, needsAltoHorn, ALTO_HORN_RANGE, HORN_FROM_TROMBONE } from '../src/lilypond/derive.js';
 import { planSong, fullScoreLy, midiLy } from '../src/lilypond/generate.js';
 
 
@@ -130,4 +130,82 @@ test('a horn part from a trombone lands in the catalog as alto horn, and the tro
   const song = cat.tunes.find((t) => t.slug === 'song');
   const bySha = Object.fromEntries(song.parts.map((p) => [p.sha256, p.instrumentSlug]));
   assert.deepEqual(bySha, { h1: 'alto-horn', t1: 'trombone' });
+});
+
+
+test('scanNotes reads the short Dutch names for E-flat and A-flat', () => {
+  const t = scanNotes(String.raw`es1 as8 ees4 bes,16 aeses2 \transposition es c''4`).filter((x) => x.type === 'pitch');
+  assert.deepEqual(t.map((p) => p.midi), [51, 56, 51, 46, 55, 72]);
+});
+
+test('rangeFit moves E-flat and A-flat notes with their phrase', () => {
+  const fit = rangeFit('{ es,4 as,4 c,2 }', { interval: HORN_FROM_TROMBONE, range: ALTO_HORN_RANGE });
+  assert.equal(fit.text, '{ es4 as4 c2 }');
+});
+
+test('trumpetVoice reads an alto sax part a fifth lower, without its transposition', () => {
+  assert.equal(isAltoSaxSource('Alto Sax 2'), true);
+  assert.equal(isAltoSaxSource('Tenor Sax'), false);
+  assert.equal(trumpetName('Alto Sax 1'), 'Alto Sax 1 for Trumpet B♭');
+  const v = trumpetVoice('PartPThreeVoiceOne', String.raw`PartPThreeVoiceOne = { \transposition es \clef "treble" \key f \major a'4 c''2. }`);
+  assert.equal(v.name, 'TrumpetPartPThreeVoiceOne');
+  assert.match(v.text, /^TrumpetPartPThreeVoiceOne = \\transpose c' f \{/);
+  assert.doesNotMatch(v.text, /\\transposition/);
+  assert.deepEqual(v.moved, []);
+});
+
+const SAX = CONVERTED.replace('\\clef "bass"', '\\transposition es \\clef "treble"')
+  .replace('c4 d4 e2', "a'4 c''4 d''2")
+  .replace('"Trombone 1"', '"Alto Sax 1"')
+  .replace('"trombone"', '"alto sax"');
+const SAX_PARTS = [{ ...PARTS[0], name: 'Alto Sax 1' }, PARTS[1]];
+
+test('planSong adds a trumpet transposition of each alto sax part', () => {
+  const src = planSong(SAX, SAX_PARTS, { saxTrumpet: true });
+  const tx = src.parts.find((p) => p.transposition);
+  assert.deepEqual(tx.transposition, { from: 'alto-sax', to: 'trumpet', partNumber: 1 });
+  assert.equal(tx.slug, 'alto-sax-part1-for-trumpet-bflat');
+  assert.match(tx.staff, /TrumpetPartPOneVoiceOne/);
+  assert.doesNotMatch(fullScoreLy(src), /\\TrumpetPartPOneVoiceOne/);
+  assert.equal(planSong(SAX, SAX_PARTS).parts.length, 2, 'off unless asked');
+});
+
+test('a transposition is catalogued beside its part, not as a trumpet part', async () => {
+  const { lilypondEntries, LILYPOND_SOURCE } = await import('../src/lilypond/catalog-entries.js');
+  const { buildCatalog } = await import('../src/sync/catalog.js');
+  const tx = { from: 'alto-sax', to: 'trumpet', partNumber: 1 };
+  const manifest = {
+    files: lilypondEntries({
+      songs: {
+        song: {
+          title: 'Song',
+          outputs: [
+            { sha256: 's1', name: 'song-alto-sax-part1-letter.pdf', kind: 'part', format: 'letter' },
+            { sha256: 'x1', name: 'song-alto-sax-part1-for-trumpet-bflat-letter.pdf', kind: 'part', format: 'letter', transposition: tx },
+            { sha256: 'x2', name: 'song-alto-sax-part1-for-trumpet-bflat-lyre.pdf', kind: 'part', format: 'lyre', transposition: tx },
+          ],
+        },
+      },
+    }),
+  };
+  const cat = buildCatalog(manifest, [LILYPOND_SOURCE], [], [], [LILYPOND_SOURCE]);
+  const song = cat.tunes.find((t) => t.slug === 'song');
+  assert.deepEqual(song.parts.map((p) => p.sha256), ['s1']);
+  assert.deepEqual(
+    song.transpositions.map((x) => [x.sha256, x.from, x.to, x.partNumber, x.format]).sort(),
+    [['x1', 'alto-sax', 'trumpet', 1, 'letter'], ['x2', 'alto-sax', 'trumpet', 1, 'lyre']],
+  );
+
+  const { transpositionsFor } = await import('../src/lib/resolve.ts');
+  const sax = song.parts[0];
+  assert.deepEqual(transpositionsFor(song, sax, 'lyre').map((x) => x.sha256), ['x2']);
+  assert.deepEqual(transpositionsFor(song, { ...sax, partNumber: 2 }, 'letter'), []);
+  assert.deepEqual(transpositionsFor(song, { instrumentSlug: 'trumpet', partNumber: 1 }, 'letter'), []);
+  // A band PDF with no part number still finds the song's only transposition.
+  assert.deepEqual(transpositionsFor(song, { instrumentSlug: 'alto-sax', partNumber: null }, 'letter').map((x) => x.sha256), ['x1']);
+
+  const { buildAssetIndex } = await import('../src/lib/asset-urls.ts');
+  const idx = buildAssetIndex({ tunes: [song] });
+  assert.equal(idx.bySha.get('x1'), 'score/song/alto-sax-part1-for-trumpet.pdf');
+  assert.equal(idx.bySha.get('x2'), 'score/song/alto-sax-part1-for-trumpet-lyre.pdf');
 });

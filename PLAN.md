@@ -123,7 +123,7 @@ range-fits by octave per phrase and flags the measures it moved.
 |---|---|---|---|
 | Trombone, bass clef, concert pitch | E-flat alto horn | concert up a major 6th (`\transpose es c'`) | Low trombone notes land below the horn's range: octave up per phrase |
 | E-flat alto sax | E-flat alto horn | same written pitch | Range check only: sax parts run higher than the horn |
-| E-flat alto sax | B-flat trumpet | written down a perfect 4th | Range check for trumpet |
+| E-flat alto sax | B-flat trumpet | written down a perfect 5th (`\transpose c' f`; F major → B-flat major) | Range check for trumpet (F♯3–A5 written) |
 | B-flat tenor sax | B-flat trumpet | written down an octave | Same key; range check |
 | Concert pitch (score) | B-flat trumpet | concert up a major 2nd (`\transpose bes c'`) | |
 
@@ -253,6 +253,12 @@ or half that with the Batch API.
    moved by an octave when that keeps more of it in G3–G5 written. The build
    report lists moved bars and notes still out of range. Horn parts stay out of
    the full score and band MP3. Drive export waits on the export-folder work.
+   *Done v1.74.0:* every build (MuseScore or OMR draft) also engraves a B-flat
+   trumpet reading of each alto sax part. It is not a trumpet part: players
+   pick the alto sax part and switch "Read as" to trumpet in the Score view,
+   the Practice bar, or the Perform toggle, so the trumpet picker stays clean.
+   Readings from an OMR draft are labelled draft. The same release fixed the
+   range fitter skipping E♭/A♭ notes written `es`/`as`.
 3. **Private scores repository** (owner approval needed to create it and its
    bot credentials): layout above, templates, `fixups/`, CI that compiles every
    changed song and runs the MIDI check.

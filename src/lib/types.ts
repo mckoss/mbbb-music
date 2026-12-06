@@ -57,6 +57,17 @@ export interface CatalogAsset {
   partPages?: Record<string, number>;
 }
 
+// Another instrument's part transposed for reading (an app build): e.g. an alto
+// sax part read on B-flat trumpet when the saxes are missing. Offered as a
+// "read as" option on the source part, never in the part picker.
+export interface Transposition extends CatalogAsset {
+  from: string; // source instrument slug ('alto-sax')
+  to: string; // instrument slug it is written for ('trumpet')
+  partNumber: number | null; // the source part's number
+  format: string; // 'letter' | 'lyre'
+  draft?: boolean; // read from the band's PDFs by OMR — check against the original
+}
+
 // A manually-created score/part hidden by an app-generated replacement. Kept off
 // the player/score views but surfaced (clickable) on the Library Status masked
 // row. `bucket` records which column it came from; the part fields are present
@@ -115,6 +126,7 @@ export interface Tune {
   masked: MaskedItem[]; // manual scores/parts hidden by a generated replacement
   hiddenParts?: CatalogPart[]; // reversible admin exclusions from player choices
   unclassified?: CatalogAsset[]; // shared charts whose notation needs review
+  transpositions?: Transposition[]; // other-instrument readings of parts ("read as")
 }
 
 export interface Instrument {
