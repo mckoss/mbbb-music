@@ -169,6 +169,8 @@ export function validatePage(bars, { time, isFirstPage }) {
  * @param {string} opts.partName
  * @param {{ beta: { messages: { stream: Function } } }} opts.client  An Anthropic client.
  * @param {(msg: string) => void} [opts.log]
+ * @param {(delta: { calls: number, inputTokens: number, outputTokens: number, cost: number }) => void} [opts.onUsage]
+ *   Called after every model call with that call's usage (live spend).
  * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number } }>}
  */
 export async function correctPart(opts) {
@@ -220,10 +222,14 @@ export async function correctPart(opts) {
       out.push(...origBars);
       continue;
     }
-    usage.calls += 1;
-    usage.inputTokens += (call.usage?.input_tokens ?? 0) + (call.usage?.cache_read_input_tokens ?? 0) + (call.usage?.cache_creation_input_tokens ?? 0);
-    usage.outputTokens += call.usage?.output_tokens ?? 0;
-    usage.cost += usageCost(call.usage ?? {});
+    const delta = {
+      calls: 1,
+      inputTokens: (call.usage?.input_tokens ?? 0) + (call.usage?.cache_read_input_tokens ?? 0) + (call.usage?.cache_creation_input_tokens ?? 0),
+      outputTokens: call.usage?.output_tokens ?? 0,
+      cost: usageCost(call.usage ?? {}),
+    };
+    for (const k of Object.keys(usage)) usage[k] += delta[k];
+    opts.onUsage?.(delta);
     if (!call.result || !Array.isArray(call.result.bars)) {
       notes.push(`AI page ${p + 1}: no usable answer (${call.stop}); kept the OMR reading.`);
       out.push(...origBars);

@@ -561,6 +561,7 @@
           {#if !recovering && originsResult}<span class="ok">✓ done</span>{/if}
           {#if !recovering && originsError}<span class="bad">✗ failed</span>{/if}
           <a class="sync-history-link" href="/admin/sync-history">Sync history</a>
+          <a class="sync-history-link" href="/admin/history">Processing history</a>
         </div>
 
         {#if originsResult}<p class="sync-result">{originsText(originsResult)}</p>{/if}

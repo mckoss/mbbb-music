@@ -133,12 +133,15 @@ ${bar(4, note('F', 4, 'whole'))}
       },
     },
   };
-  const r = await correctPart({ xml, pdfPath, partName: 'Trumpet 1', client });
+  const live = [];
+  const r = await correctPart({ xml, pdfPath, partName: 'Trumpet 1', client, onUsage: (d) => live.push(d) });
   const measures = [...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]);
   assert.deepEqual(measures.map(measureToCompact), ['T4/4 C5w', 'D5h D5h', 'E5w', 'F5w']);
   assert.ok(r.notes.some((n) => /page 1: fixed bar 2/.test(n)));
   assert.ok(r.notes.some((n) => /page 2: applied 1 of 2 bars/.test(n)), 'the bad bar kept its OMR reading');
   assert.equal(r.usage.calls, 2);
+  assert.equal(live.length, 2, 'live usage after every call');
+  assert.ok(Math.abs(live.reduce((t, d) => t + d.cost, 0) - r.usage.cost) < 1e-9);
   assert.ok(Math.abs(r.usage.cost - 2 * (1000 * 4 + 100 * 20) / 1e6) < 1e-9);
 
   const p = requests[0];
