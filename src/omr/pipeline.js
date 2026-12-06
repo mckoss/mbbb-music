@@ -84,11 +84,13 @@ export async function buildFromPdfs(opts) {
   const ai = opts.ai ? { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 } : null;
 
   for (const [i, part] of opts.parts.entries()) {
+    const which = `Part ${i + 1} of ${opts.parts.length} — ${part.name}`;
     if (part.instrumentSlug === 'drums') {
+      log(`${which}: skipped (drum parts can't be read yet)`);
       omr.push({ part: part.name, skipped: 'drums', bars: 0, notes: ['Skipped: OMR cannot read drum parts yet.'] });
       continue;
     }
-    log(`Reading ${part.name} (${i + 1} of ${opts.parts.length})`);
+    log(`${which}: reading the notes from its PDF`);
     const dir = join(opts.workDir, `part${i + 1}`);
     await mkdir(dir, { recursive: true });
     const pdf = join(dir, 'part.pdf'); // Audiveris needs the .pdf extension

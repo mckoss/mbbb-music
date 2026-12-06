@@ -208,8 +208,8 @@ for PDF-only songs) or remove the LilyPond output from it directly. While a buil
 runs, that page shows a progress panel above the buttons (what is building, a
 bar estimated from the job's log lines by `buildProgress` in
 `src/lib/build-progress.ts`, the current part / AI page, elapsed time, and the
-last few log lines); keep the log messages it parses ("Reading X (i of n)",
-"AI: X, page p of P", "Engraving …") in step with it. LilyPond PDFs print no title block of their own: the same
+last few log lines); keep the log messages it parses ("Part i of n — X: reading the notes from its
+PDF", "X: AI checking page p of P of its PDF", "Engraving …") in step with it. LilyPond PDFs print no title block of their own: the same
 app-owned header and render-date stamp as MuseScore-built parts
 (`src/scores/stamp.js`, via `stampOutput` in `src/lilypond/pipeline.js`) is
 drawn into the reserved top band (1" Letter, 0.5" Lyre; the Lyre line is

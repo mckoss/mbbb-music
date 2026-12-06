@@ -307,6 +307,7 @@
               <strong>{progress.stage}</strong>
               {#if job.startedAt}<span class="muted"> · {fmtElapsed(now - job.startedAt)} elapsed</span>{/if}
             </p>
+            <p class="bp-log-head">Recent steps</p>
             <ul class="bp-log">
               {#each job.lines.slice(-4) as line (line.t + line.msg)}
                 <li>{line.msg}</li>
@@ -587,6 +588,14 @@
   }
   .bp-stage {
     margin: 8px 0 0;
+  }
+  .bp-log-head {
+    margin: 8px 0 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted, #666);
   }
   .bp-log {
     margin: 6px 0 0;
