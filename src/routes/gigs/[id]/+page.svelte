@@ -527,6 +527,11 @@
   const performScore = $derived(
     performTune ? activeScoreForRun(performTune, instrument, format, $partChoices[performChoiceKey] ?? performPartSha, performPart) : null
   );
+  // The part being practised, for "boosted" / "minus" practice mixes of it.
+  const performPracticePart = $derived.by(() => {
+    const p = performParts.find((x) => x.sha256 === performScore?.sha);
+    return { instrumentSlug: p?.instrumentSlug ?? instrument, partNumber: p?.partNumber ?? performPart ?? null };
+  });
   const performing = $derived(Boolean(performSet && performSongs.length > 0));
 
   // Practice vs performance run (mirrors the score overlay). Practice keeps the
@@ -622,6 +627,7 @@
           tune={performTune}
           partOptions={performPartOptions}
           selectedPart={performScore?.sha ?? ''}
+          practicePart={performPracticePart}
           onPartChange={setPerformPart}
         />
         <button class="ghost nav" onclick={prevSong} disabled={clampedIndex <= 0} aria-label="Previous song" title="Previous song">‹</button>

@@ -1,4 +1,5 @@
-// One LilyPond build from the Processing history, with every file it made.
+// One LilyPond build (or practice mix) from the Processing history, with every
+// file it made or reused and the steps it skipped because nothing had changed.
 import { error } from '@sveltejs/kit';
 
 import { getHistoryEntry } from '$lib/server/build-history';
@@ -9,7 +10,7 @@ import { formatPacificDateTime } from '$lib/time';
 export function load({ locals, params }) {
   if (locals.user?.role !== 'admin') throw error(403, 'Admins only');
   const e = getHistoryEntry(params.id);
-  if (!e || (e.kind !== 'mscz' && e.kind !== 'pdf')) throw error(404, 'No such build');
+  if (!e || (e.kind !== 'mscz' && e.kind !== 'pdf' && e.kind !== 'mix')) throw error(404, 'No such build');
   const user = e.requestedBy ? listUsers().find((u) => u.email === e.requestedBy) : null;
   const at = e.startedAt ?? e.queuedAt;
   const files = [...(e.files ?? [])].sort(
@@ -20,14 +21,17 @@ export function load({ locals, params }) {
       id: e.id,
       slug: e.slug,
       title: e.title,
-      what: buildWhat(e.kind, e.ai),
+      what: e.kind === 'mix' ? 'Practice mix rendered from the song’s band MIDI' : buildWhat(e.kind, e.ai),
       when: formatPacificDateTime(new Date(at).toISOString()),
       seconds: e.startedAt && e.finishedAt ? Math.round((e.finishedAt - e.startedAt) / 1000) : null,
       by: user?.name || e.requestedBy || 'Unknown',
       status: e.status,
       error: e.error,
       ai: e.aiUsage?.calls ? e.aiUsage : null,
-      summary: e.files ? filesSummary(e.files) : `${e.outputs} files`,
+      summary: e.files ? filesSummary(e.files.filter((f) => !f.reused)) : `${e.outputs} files`,
+      reusedFiles: (e.files ?? []).filter((f) => f.reused).length,
+      reused: e.reused ?? [],
+      force: Boolean(e.force),
       fromBuildRecord: Boolean(e.fromBuildRecord),
     },
     files,

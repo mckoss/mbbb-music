@@ -10,7 +10,7 @@
 // read one-line percussion staves.
 
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -19,6 +19,7 @@ import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.j
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
 import { correctPart } from './correct.js';
 import { renderMusicXml } from '../lilypond/pipeline.js';
+import { hashFile, hashOf, noCache, stepKey } from '../lilypond/build-cache.js';
 
 const execFileP = promisify(execFile);
 
@@ -73,6 +74,10 @@ async function omrPdf(tools, pdfPath, outDir) {
  * @param {string} opts.workDir
  * @param {{ client: object, onUsage?: (delta: { calls: number, inputTokens: number, outputTokens: number, cost: number }) => void }|null} [opts.ai]
  *   Run the AI correction pass with this Anthropic client; onUsage hears every call's usage.
+ * @param {import('../lilypond/build-cache.js').BuildCache} [opts.cache]  Reuse a part's
+ *   OMR reading (and AI corrections) while its PDF is unchanged, and every
+ *   unchanged LilyPond step.
+ * @param {boolean} [opts.force]  Read every PDF (and run the AI) again.
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
  */
@@ -86,6 +91,15 @@ export async function buildFromPdfs(opts) {
   const ai = opts.ai ? { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 } : null;
   /** @type {{ part: string, style: 'swing'|'straight', text: string }[]} */
   const markings = [];
+  const cache = opts.cache ?? noCache;
+  const lookup = (key) => (opts.force ? Promise.resolve(null) : cache.get(key));
+  const readJson = async (hit) => JSON.parse(await readFile(hit.path, 'utf8'));
+  const putJson = async (key, path, value) => {
+    await writeFile(path, JSON.stringify(value));
+    await cache.put(key, path);
+  };
+  let reusedReads = 0;
+  let reusedAi = 0;
 
   for (const [i, part] of opts.parts.entries()) {
     const which = `Part ${i + 1} of ${opts.parts.length} — ${part.name}`;
@@ -94,17 +108,32 @@ export async function buildFromPdfs(opts) {
       omr.push({ part: part.name, skipped: 'drums', bars: 0, notes: ['Skipped: OMR cannot read drum parts yet.'] });
       continue;
     }
-    log(`${which}: reading the notes from its PDF`);
     const dir = join(opts.workDir, `part${i + 1}`);
     await mkdir(dir, { recursive: true });
     const pdf = join(dir, 'part.pdf'); // Audiveris needs the .pdf extension
     await copyFile(part.pdfPath, pdf);
     try {
-      const { xml, movements } = await omrPdf(tools, pdf, join(dir, 'omr'));
+      // The OMR reading (with its bar repair) depends only on the PDF's bytes.
+      const pdfSha = await hashFile(pdf);
+      const omrKey = stepKey('omr', pdfSha);
+      const omrHit = await lookup(omrKey);
       const pages = await pdfPageText(pdf);
-      const printed = systemStartNumbers(pages);
-      const fixed = repairMeasures(xml, printed);
-      const notes = [...fixed.notes];
+      /** @type {{ raw: string, xml: string, notes: string[] }} */
+      let read;
+      if (omrHit) {
+        log(`${which}: PDF unchanged, reusing its notes`);
+        read = await readJson(omrHit);
+        reusedReads += 1;
+      } else {
+        log(`${which}: reading the notes from its PDF`);
+        const { xml: raw, movements } = await omrPdf(tools, pdf, join(dir, 'omr'));
+        const fixed = repairMeasures(raw, systemStartNumbers(pages));
+        read = { raw, xml: fixed.xml, notes: [...(movements > 1 ? [`OMR split the PDF into ${movements} pieces; only the first was used.`] : []), ...fixed.notes] };
+        await putJson(omrKey, join(dir, 'omr.json'), read);
+      }
+      const xml = read.raw;
+      const fixed = { xml: read.xml };
+      const notes = [...read.notes];
       // The style marking ("Swing", "Straight 8ths"): text layer first, then the
       // words OMR read from a scan.
       const marking = markingFromPages(pages, opts.title) ?? markingFromXml(xml, opts.title);
@@ -112,13 +141,24 @@ export async function buildFromPdfs(opts) {
         markings.push({ part: part.name, ...marking });
         notes.push(`Style marking "${marking.text}" (${marking.style === 'swing' ? 'the audio swings' : 'played straight'}).`);
       }
-      if (movements > 1) notes.unshift(`OMR split the PDF into ${movements} pieces; only the first was used.`);
       let partXml = fixed.xml;
       if (opts.ai && ai) {
-        const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log, onUsage: opts.ai.onUsage });
-        partXml = c.xml;
-        notes.push(...c.notes);
-        for (const k of Object.keys(ai)) ai[k] += c.usage[k];
+        // The AI's corrections depend on the page images (the PDF) and the OMR reading.
+        const aiKey = stepKey('ai', pdfSha, hashOf(partXml));
+        const aiHit = await lookup(aiKey);
+        if (aiHit) {
+          const c = await readJson(aiHit);
+          log(`${part.name}: AI corrections reused (PDF and reading unchanged)`);
+          partXml = c.xml;
+          notes.push(...c.notes);
+          reusedAi += 1;
+        } else {
+          const c = await correctPart({ xml: partXml, pdfPath: pdf, partName: part.name, client: opts.ai.client, log, onUsage: opts.ai.onUsage });
+          partXml = c.xml;
+          notes.push(...c.notes);
+          for (const k of Object.keys(ai)) ai[k] += c.usage[k];
+          await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes });
+        }
       }
       const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key });
       prepped.push(p);
@@ -142,8 +182,15 @@ export async function buildFromPdfs(opts) {
   const xmlPath = join(opts.workDir, 'merged.musicxml');
   await writeFile(xmlPath, merged.xml);
 
-  const { outputs, report } = await renderMusicXml({
+  const reused = [];
+  const read = omr.filter((o) => !o.skipped).length;
+  if (reusedReads) reused.push(`Reading notes: ${reusedReads} of ${read} part PDFs reused — those PDFs have not changed, so OMR did not run on them.`);
+  if (reusedAi) reused.push(`AI corrections: reused for ${reusedAi} part${reusedAi === 1 ? '' : 's'} — PDF and reading unchanged, so no AI calls were made for ${reusedAi === 1 ? 'it' : 'them'}.`);
+  const { outputs, report, midi } = await renderMusicXml({
     xmlPath,
+    cache,
+    force: opts.force,
+    reused,
     songSlug: opts.songSlug,
     title: opts.title,
     workDir: join(opts.workDir, 'render'),
@@ -154,5 +201,5 @@ export async function buildFromPdfs(opts) {
     log,
     env: opts.env,
   });
-  return { outputs, report: { ...report, origin: 'omr', omr, ...(ai ? { ai: { model: 'claude-opus-5-5', ...ai } } : {}) } };
+  return { outputs, midi, xmlPath, report: { ...report, origin: 'omr', omr, ...(ai ? { ai: { model: 'claude-opus-5-5', ...ai } } : {}) } };
 }

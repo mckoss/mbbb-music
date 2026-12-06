@@ -27,6 +27,8 @@ export interface HistoryFile {
   size?: number;
   /** A "read as" transposition (alto sax for trumpet), not a part. */
   readingFor?: string;
+  /** Not made again: its inputs had not changed since an earlier build. */
+  reused?: boolean;
 }
 
 export interface BuildHistoryEntry {
@@ -34,8 +36,8 @@ export interface BuildHistoryEntry {
   /** Song slug (builds); '' for library-wide runs. */
   slug: string;
   title: string;
-  /** mscz / pdf: LilyPond builds; drive-sync: copy from Drive; origins: Recover Origins. */
-  kind: 'mscz' | 'pdf' | 'drive-sync' | 'origins';
+  /** mscz / pdf: LilyPond builds; drive-sync: copy from Drive; origins: Recover Origins; mix: a practice mix. */
+  kind: 'mscz' | 'pdf' | 'drive-sync' | 'origins' | 'mix';
   ai: boolean;
   requestedBy: string | null;
   queuedAt: number;
@@ -54,6 +56,10 @@ export interface BuildHistoryEntry {
   syncHistoryId?: string | null;
   /** Synthesized from data/lilypond/state.json for a build made before this history existed. */
   fromBuildRecord?: boolean;
+  /** Build steps skipped because their inputs had not changed (build cache), in words. */
+  reused?: string[];
+  /** An admin forced every step to run again. */
+  force?: boolean;
   /** The server process that ran it (to spot builds a restart cut off). */
   bootId: string;
 }
@@ -115,15 +121,18 @@ export function getHistoryEntry(id: string): BuildHistoryEntry | null {
   return listBuildHistory().find((e) => e.id === id) ?? null;
 }
 
-/** A library-wide run (Drive sync, Recover Origins): record its start; call the result when it ends. */
-export function trackRun(kind: 'drive-sync' | 'origins', title: string, by: string | null) {
+/**
+ * A run outside the build queue (Drive sync, Recover Origins, a practice mix):
+ * record its start; call the result when it ends.
+ */
+export function trackRun(kind: 'drive-sync' | 'origins' | 'mix', title: string, by: string | null, slug = '') {
   const id = randomUUID();
   const startedAt = Date.now();
   saveBuildHistory({
-    id, slug: '', title, kind, ai: false, requestedBy: by, queuedAt: startedAt, startedAt, finishedAt: null,
+    id, slug, title, kind, ai: false, requestedBy: by, queuedAt: startedAt, startedAt, finishedAt: null,
     status: 'running', error: null, outputs: 0, passed: null, aiUsage: null,
   });
-  return (end: { error?: string | null; summary?: Record<string, number>; syncHistoryId?: string | null }) =>
+  return (end: { error?: string | null; summary?: Record<string, number>; syncHistoryId?: string | null; files?: HistoryFile[] }) =>
     saveBuildHistory({
       id,
       finishedAt: Date.now(),
@@ -131,6 +140,7 @@ export function trackRun(kind: 'drive-sync' | 'origins', title: string, by: stri
       error: end.error ?? null,
       ...(end.summary ? { summary: end.summary } : {}),
       ...(end.syncHistoryId !== undefined ? { syncHistoryId: end.syncHistoryId } : {}),
+      ...(end.files ? { files: end.files, outputs: end.files.length } : {}),
     });
 }
 
@@ -141,10 +151,11 @@ interface StoredBuild {
   builtAt: string;
   builtBy: string | null;
   outputs: { sha256: string; name: string; kind: HistoryFile['kind']; format?: string; part?: string; size?: number; transposition?: { to: string } }[];
-  report: { passed: boolean; ai?: AiUsage & { model?: string } };
+  report: { passed: boolean; ai?: AiUsage & { model?: string }; reused?: string[] };
 }
 
-export function filesOf(outputs: StoredBuild['outputs']): HistoryFile[] {
+export function filesOf(outputs: StoredBuild['outputs'], reusedNames: string[] = []): HistoryFile[] {
+  const reused = new Set(reusedNames);
   return outputs.map((o) => ({
     sha256: o.sha256,
     name: o.name,
@@ -153,6 +164,7 @@ export function filesOf(outputs: StoredBuild['outputs']): HistoryFile[] {
     ...(o.part ? { part: o.part } : {}),
     ...(o.size != null ? { size: o.size } : {}),
     ...(o.transposition ? { readingFor: o.transposition.to } : {}),
+    ...(reused.has(o.name) ? { reused: true } : {}),
   }));
 }
 
@@ -184,6 +196,7 @@ export function backfillFromBuilds(entries: BuildHistoryEntry[], songs: Record<s
       passed: b.report?.passed ?? null,
       aiUsage: ai ? { calls: ai.calls, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, cost: ai.cost } : null,
       files: filesOf(b.outputs),
+      ...(b.report?.reused?.length ? { reused: b.report.reused } : {}),
       fromBuildRecord: true,
       bootId: '',
     });

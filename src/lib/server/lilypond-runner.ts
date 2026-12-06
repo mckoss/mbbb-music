@@ -10,12 +10,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { convertMscz } from '../../lilypond/pipeline.js';
+import { convertMscz, refreshAudioFromLy } from '../../lilypond/pipeline.js';
+import { pdfPageText } from '../../omr/pdf-text.js';
+import { markingFromPages, SWING_2_1 } from '../../omr/swing.js';
+import { getBuildCache } from './build-cache.js';
 import { needsAltoHorn } from '../../lilypond/derive.js';
 import { buildFromPdfs } from '../../omr/pipeline.js';
 import { selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
-import { recordBuild, removeBuild, storeBlob, type LilypondOutput } from './lilypond-store.js';
+import { readState, recordBuild, removeBuild, storeBlob, type LilypondBuild, type LilypondOutput } from './lilypond-store.js';
 import { filesOf, saveBuildHistory } from './build-history.js';
 import { addUsage, emptyUsage, type AiUsage } from '$lib/ai-spend';
 
@@ -43,6 +46,10 @@ export interface Job {
   ai: boolean;
   /** AI spend so far (live, updated after every model call); null without AI. */
   aiUsage: AiUsage | null;
+  /** Redo every step, ignoring unchanged inputs. */
+  force: boolean;
+  /** Steps skipped because their inputs had not changed, in words. */
+  reused: string[];
 }
 
 /** True when the server can run the AI correction pass. */
@@ -83,7 +90,7 @@ function planFor(slug: string): Plan | null {
  * Queue songs for a LilyPond build (skipping ones already queued or running).
  * Returns the slugs actually queued and those with nothing to build from.
  */
-export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean } = {}): { queued: string[]; skipped: string[] } {
+export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean; force?: boolean } = {}): { queued: string[]; skipped: string[] } {
   const queued: string[] = [];
   const skipped: string[] = [];
   for (const slug of [...new Set(slugs)]) {
@@ -110,6 +117,8 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       kind: c.kind,
       ai,
       aiUsage: ai ? emptyUsage() : null,
+      force: Boolean(opts.force),
+      reused: [],
     });
     queued.push(slug);
   }
@@ -144,8 +153,17 @@ async function runJob(job: Job) {
   const tune = plan.tune as { slug: string; title: string; displaySlug?: string; tempo?: { bpm?: number } };
   const songSlug = tune.displaySlug || job.slug;
   const workDir = await mkdtemp(join(tmpdir(), 'mbbb-lilypond-'));
+  const cache = getBuildCache();
+  const prev = readState().songs[job.slug] as LilypondBuild | undefined;
   try {
-    const { outputs, report } =
+    // An AI draft made before the build cache keeps its corrected notes only in
+    // its LilyPond master: unless forced, re-render just its audio from that.
+    const legacyLy = prev?.outputs.find((o) => o.kind === 'source' && o.name.endsWith('.ly'));
+    if (plan.kind === 'pdf' && !job.force && legacyLy && prev?.origin === 'omr' && !prev.musicxmlSha256 && (prev.notesFromLy || (prev.report.ai?.calls ?? 0) > 0)) {
+      await refreshLegacyDraft(job, plan, prev, legacyLy, workDir, say);
+      return;
+    }
+    const result =
       plan.kind === 'mscz'
         ? await convertMscz({
             input: casPath(plan.masterSha),
@@ -153,6 +171,9 @@ async function runJob(job: Job) {
             title: tune.title,
             workDir: join(workDir, 'build'),
             altoHorn: needsAltoHorn(plan.tune as Parameters<typeof needsAltoHorn>[0]),
+            cache,
+            force: job.force,
+            reused: job.reused,
             log: say,
           })
         : await buildFromPdfs({
@@ -161,6 +182,8 @@ async function runJob(job: Job) {
             title: tune.title,
             tempo: tune.tempo?.bpm ?? null,
             workDir: join(workDir, 'build'),
+            cache,
+            force: job.force,
             // The SDK reads ANTHROPIC_API_KEY from the environment (Railway variable).
             ai: job.ai
               ? {
@@ -173,14 +196,20 @@ async function runJob(job: Job) {
               : null,
             log: say,
           });
+    const { outputs, report } = result;
+    job.reused = report.reused ?? job.reused;
     say(`Storing ${outputs.length} files`);
     const stored: LilypondOutput[] = [];
+    const reusedNames: string[] = [];
     for (const o of outputs) {
       const { sha256, size } = await storeBlob(o.path);
+      if ((o as { reused?: boolean }).reused) reusedNames.push(o.name);
       stored.push({ sha256, size, name: o.name, kind: o.kind, ...(o.format ? { format: o.format } : {}), ...(o.part ? { part: o.part } : {}),
         ...(o.transposition ? { transposition: o.transposition } : {}),
       });
     }
+    const xml = await storeBlob(result.xmlPath);
+    const midi = await storeBlob(result.midi.path);
     recordBuild(job.slug, {
       title: tune.title,
       origin: plan.kind === 'mscz' ? 'mscz' : 'omr',
@@ -189,18 +218,93 @@ async function runJob(job: Job) {
       masterSha256: plan.kind === 'mscz' ? plan.masterSha : plan.sourceHash,
       outputs: stored,
       report,
+      musicxmlSha256: xml.sha256,
+      audio: { midiSha256: midi.sha256, tracks: result.midi.tracks },
     });
     job.outputs = stored.length;
-    saveBuildHistory({ id: job.id, files: filesOf(stored) });
+    saveBuildHistory({ id: job.id, files: filesOf(stored, reusedNames), reused: job.reused });
     job.passed = report.passed;
     for (const w of report.warnings) say(`Warning: ${w}`);
     const aiCost = (report as { ai?: { cost: number } }).ai?.cost;
     if (aiCost != null) say(`AI correction cost $${aiCost.toFixed(2)}.`);
+    if (job.reused.length) say(`Reused unchanged work: ${job.reused.length} step${job.reused.length === 1 ? '' : 's'} skipped (see the history).`);
     if (plan.kind === 'pdf') say('Done — draft master built from the part PDFs; see the report for what OMR fixed or missed.');
     else say(report.passed ? 'Done — every pitched part matches the MuseScore master.' : 'Done — some parts differ from the MuseScore master; see the report.');
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Re-render an older AI draft's audio from its stored LilyPond master, keeping
+ * its AI-corrected notes and every PDF (no OMR, no AI): instrument sounds, the
+ * swing its part PDFs are marked with, and the song's tempo.
+ */
+async function refreshLegacyDraft(
+  job: Job,
+  plan: Extract<Plan, { kind: 'pdf' }>,
+  prev: LilypondBuild,
+  ly: LilypondOutput,
+  workDir: string,
+  say: (msg: string) => void,
+) {
+  const tune = plan.tune as { slug: string; title: string; displaySlug?: string; tempo?: { bpm?: number } };
+  const songSlug = tune.displaySlug || job.slug;
+  const builtOn = prev.builtAt.slice(0, 10);
+  say(`Keeping the AI-corrected notes and PDFs from the build of ${builtOn}; re-rendering only the audio`);
+  let marking: { part: string; style: 'swing' | 'straight'; text: string } | null = null;
+  for (const p of plan.parts) {
+    if (marking) break;
+    try {
+      const m = markingFromPages(await pdfPageText(casPath(p.sha256)), tune.title);
+      if (m) marking = { part: p.name, ...m };
+    } catch {
+      /* unreadable text layer: no marking */
+    }
+  }
+  if (marking?.style === 'swing') say(`Swing: ${marking.part} is marked "${marking.text}", so the audio swings 2:1`);
+  const r = await refreshAudioFromLy({
+    scoreLyPath: casPath(ly.sha256),
+    songSlug,
+    workDir: join(workDir, 'audio'),
+    swing: marking?.style === 'swing' ? SWING_2_1 : null,
+    tempo: tune.tempo?.bpm ?? null,
+    cache: getBuildCache(),
+    log: say,
+  });
+  const reused = [
+    `Notes and PDFs: kept from the build of ${builtOn} — this AI draft was made before the build cache, so its corrected notes exist only in its LilyPond master. No OMR or AI ran; only the audio was made again. Force a full rebuild to read the PDFs again.`,
+    ...r.reused,
+  ];
+  job.reused = reused;
+  const outputs: LilypondOutput[] = prev.outputs.filter((o) => o.kind !== 'audio');
+  const reusedNames = outputs.map((o) => o.name);
+  if (r.mp3) {
+    const { sha256, size } = await storeBlob(r.mp3.path);
+    outputs.push({ sha256, size, name: r.mp3.name, kind: 'audio' });
+    if (r.mp3.reused) reusedNames.push(r.mp3.name);
+  } else {
+    const old = prev.outputs.find((o) => o.kind === 'audio');
+    if (old) outputs.push(old);
+  }
+  outputs.sort((a, b) => a.name.localeCompare(b.name));
+  const midi = await storeBlob(r.midi.path);
+  recordBuild(job.slug, {
+    title: prev.title,
+    origin: prev.origin,
+    builtAt: new Date().toISOString(),
+    builtBy: job.requestedBy,
+    masterSha256: prev.masterSha256,
+    outputs,
+    report: { ...prev.report, warnings: [...prev.report.warnings, ...r.warnings], reused, versions: { ...prev.report.versions, lilypond: r.lilypondVersion || prev.report.versions.lilypond } },
+    audio: { midiSha256: midi.sha256, tracks: r.midi.tracks },
+    notesFromLy: true,
+  });
+  job.outputs = outputs.length;
+  job.passed = prev.report.passed;
+  saveBuildHistory({ id: job.id, files: filesOf(outputs, reusedNames), reused });
+  for (const w of r.warnings) say(`Warning: ${w}`);
+  say('Done — audio re-rendered; the notes and PDFs are unchanged.');
 }
 
 function historyEntry(job: Job) {
@@ -219,6 +323,8 @@ function historyEntry(job: Job) {
     outputs: job.outputs,
     passed: job.passed,
     aiUsage: job.aiUsage,
+    force: job.force,
+    reused: job.reused,
   };
 }
 

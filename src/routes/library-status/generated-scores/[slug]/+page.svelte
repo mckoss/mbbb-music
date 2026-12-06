@@ -39,6 +39,9 @@
       outputs: { sha256: string; name: string; kind: string; format?: string; part?: string }[];
       ai: { cost: number } | null;
       published: { at: string; by: string | null } | null;
+      /** Steps the last build skipped because their inputs had not changed. */
+      reused: string[];
+      practiceMixes: boolean;
     } | null;
     parts: VDoc[];
     scores: VDoc[];
@@ -126,6 +129,8 @@
   let aiAvailable = $state(false);
   let statusLoaded = $state(false);
   let buildError = $state<string | null>(null);
+  /** Redo every step, even ones whose inputs haven't changed. */
+  let forceFull = $state(false);
   const busy = $derived(job?.status === 'queued' || job?.status === 'running');
   /** Builds queued or running ahead of this song's (the queue runs one at a time). */
   let queueAhead = $state(0);
@@ -344,11 +349,11 @@
       {/if}
       <div class="admin-actions">
         {#if hasMaster}
-          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug] })}
+          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull })}
             >{data.build ? 'Rebuild with LilyPond' : 'Build with LilyPond'}</button
           >
         {:else if data.parts.length}
-          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug] })}
+          <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull })}
             >{data.build ? 'Rebuild draft from PDFs' : 'Build draft from PDFs'}</button
           >
           <button
@@ -356,7 +361,7 @@
             class="ly-btn"
             disabled={busy || !aiAvailable}
             title={aiAvailable ? '' : 'Off: the server has no ANTHROPIC_API_KEY'}
-            onclick={() => act({ action: 'build', slugs: [data.slug], ai: true })}>Build with AI</button
+            onclick={() => act({ action: 'build', slugs: [data.slug], ai: true, force: forceFull })}>Build with AI</button
           >
         {/if}
         {#if data.build?.origin === 'omr'}
@@ -378,6 +383,24 @@
           <button type="button" class="ly-btn ghost" disabled={busy} onclick={() => act({ action: 'revert', slug: data.slug })}>Remove LilyPond output</button>
         {/if}
       </div>
+      {#if data.build}
+        <label class="force-full">
+          <input type="checkbox" bind:checked={forceFull} disabled={busy} />
+          Full rebuild: redo every step, even where nothing changed{hasMaster ? '' : ' (reads every PDF again; with AI, pays for every page again)'}
+        </label>
+        <p class="hint muted">
+          A rebuild normally redoes only the steps whose inputs changed — an unchanged PDF isn't read again, an
+          unchanged part isn't engraved again — and the Processing history lists what it reused.
+        </p>
+        {#if data.build.reused.length}
+          <details class="reused">
+            <summary>The last build reused {data.build.reused.length} unchanged step{data.build.reused.length === 1 ? '' : 's'}</summary>
+            <ul>
+              {#each data.build.reused as r, i (i)}<li>{r}</li>{/each}
+            </ul>
+          </details>
+        {/if}
+      {/if}
       {#if statusLoaded && !hasMaster && data.parts.length && !aiAvailable}
         <p class="ly-warn">
           <strong>Build with AI is off:</strong> the server has no <code>ANTHROPIC_API_KEY</code>. Add it in
@@ -539,6 +562,21 @@
     align-items: center;
     gap: 8px;
     margin-top: 10px;
+  }
+  .force-full {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 0.9rem;
+  }
+  .reused {
+    margin-top: 6px;
+    font-size: 0.88rem;
+  }
+  .reused ul {
+    margin: 6px 0 0;
+    padding-left: 20px;
   }
   .ly-btn {
     min-height: 40px;

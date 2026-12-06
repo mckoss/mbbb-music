@@ -8,6 +8,14 @@
 // MuseScore is only the importer here; every player-facing output is rendered
 // by LilyPond (and fluidsynth for audio). The function works in a scratch
 // directory and returns the output files for the caller to store.
+//
+// With a build cache (build-cache.js), every expensive step is keyed by its
+// inputs and skipped when they haven't changed: the MuseScore export by the
+// master's bytes, each PDF by its LilyPond source text, the MIDI by the MIDI
+// score, the MP3 by the MIDI, sound set and render settings. The cheap
+// MusicXML → LilyPond step always runs, so code changes reach the sources and
+// only the outputs whose source text changed are made again. Each skip is
+// reported in `report.reused`.
 
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
@@ -16,8 +24,9 @@ import { promisify } from 'node:util';
 
 import { resolveMscore, runMscore } from '../scores/musescore.js';
 import { readParts, readTitle, readSwing, markCues, fixRests } from './musicxml.js';
-import { planSong, fullScoreLy, partLy, midiLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
+import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
 import { stampCorners } from '../scores/stamp.js';
+import { hashFile, noCache, stepKey } from './build-cache.js';
 import { parseMidi, compareMidi } from './midi.js';
 
 const execFileP = promisify(execFile);
@@ -192,6 +201,7 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @property {string} [part]   Part display name.
  * @property {{ from: string, to: string, partNumber: number | null }} [transposition]
  *   Another instrument's part, transposed to be read on `to`.
+ * @property {boolean} [reused]  Taken from the build cache: its inputs had not changed.
  */
 
 /**
@@ -202,6 +212,16 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @property {boolean} passed      Every pitched part at or above PASS_THRESHOLD.
  * @property {string[]} warnings
  * @property {Record<string, string>} versions
+ * @property {string[]} [reused]   Steps skipped because their inputs had not changed, in words.
+ */
+
+/**
+ * @typedef {Object} PipelineResult
+ * @property {PipelineOutput[]} outputs
+ * @property {PipelineReport} report
+ * @property {{ path: string, tracks: string[] | null }} midi  The band MIDI and the
+ *   part each track after the tempo track plays (null when they can't be matched).
+ * @property {string} xmlPath  The MusicXML the sources were made from.
  */
 
 /**
@@ -215,9 +235,13 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
  * @param {string[]} [opts.formats]  Part formats (default letter + lyre).
  * @param {boolean} [opts.audio]   Render the MP3 (default true).
  * @param {boolean} [opts.altoHorn]  Add E♭ alto horn parts transcribed from the trombones.
+ * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.
+ * @param {boolean} [opts.force]   Redo every step (still fills the cache).
+ * @param {string[]} [opts.reused] Collects the skipped steps.
+ * @param {string} [opts.source]
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
- * @returns {Promise<{ outputs: PipelineOutput[], report: PipelineReport }>}
+ * @returns {Promise<PipelineResult>}
  */
 export async function convertMscz(opts) {
   const { input, workDir } = opts;
@@ -227,6 +251,26 @@ export async function convertMscz(opts) {
 
   // MuseScore: MusicXML for conversion, MIDI as the fidelity reference.
   const { bin: mscore, version: mscoreVersion } = await resolveMscore(opts.env);
+  const cache = opts.cache ?? noCache;
+  const reused = opts.reused ?? [];
+  const masterSha = await hashFile(input);
+  const xmlKey = stepKey('export', masterSha, mscoreVersion, 'musicxml');
+  const midiKey = stepKey('export', masterSha, mscoreVersion, 'midi');
+  const [xmlHit, midiHit] = opts.force ? [null, null] : [await cache.get(xmlKey), await cache.get(midiKey)];
+  if (xmlHit && midiHit) {
+    log('MuseScore master unchanged — reusing its MusicXML export');
+    reused.push('MuseScore export: reused — the MuseScore master has not changed since it was last exported.');
+    return renderMusicXml({
+      ...opts,
+      source: opts.source ?? 'from MuseScore master',
+      xmlPath: xmlHit.path,
+      referenceMidi: midiHit.path,
+      warnings,
+      reused,
+      versions: { musescore: mscoreVersion },
+      log,
+    });
+  }
   // MuseScore picks the input format from the extension; content-store blobs
   // have none, so work from a named copy.
   const master = join(workDir, 'master.mscz');
@@ -247,12 +291,15 @@ export async function convertMscz(opts) {
     haveRef = false;
     warnings.push('MuseScore could not export reference MIDI; fidelity check skipped.');
   }
+  await cache.put(xmlKey, xmlPath);
+  if (haveRef) await cache.put(midiKey, refMidi);
   return renderMusicXml({
     ...opts,
     source: opts.source ?? 'from MuseScore master',
     xmlPath,
     referenceMidi: haveRef ? refMidi : null,
     warnings,
+    reused,
     versions: { musescore: mscoreVersion },
     log,
   });
@@ -281,9 +328,12 @@ export async function convertMscz(opts) {
  *   footer ("from MuseScore master", "from band PDFs (OMR)").
  * @param {string[]} [opts.warnings]     Warnings collected so far.
  * @param {Record<string,string>} [opts.versions]
+ * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.
+ * @param {boolean} [opts.force]        Redo every step (still fills the cache).
+ * @param {string[]} [opts.reused]      Skips reported so far (report.reused).
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
- * @returns {Promise<{ outputs: PipelineOutput[], report: PipelineReport }>}
+ * @returns {Promise<PipelineResult>}
  */
 export async function renderMusicXml(opts) {
   const { xmlPath, songSlug, workDir } = opts;
@@ -294,6 +344,9 @@ export async function renderMusicXml(opts) {
   const engraves = (p) => opts.parts !== false || Boolean(p.transposition);
   const tools = toolPaths(opts.env);
   const warnings = opts.warnings ?? [];
+  const cache = opts.cache ?? noCache;
+  const reused = opts.reused ?? [];
+  const lookup = (key) => (opts.force ? Promise.resolve(null) : cache.get(key));
   await mkdir(workDir, { recursive: true });
 
   const xml = await readFile(xmlPath, 'utf8');
@@ -337,19 +390,30 @@ export async function renderMusicXml(opts) {
       })),
     ),
   ];
-  log(`Engraving ${jobs.length} PDF${jobs.length === 1 ? '' : 's'}`);
-  await pool(jobs, 3, async (j) => {
+  // A PDF is made again only when its LilyPond source (or the stamp it gets,
+  // minus the date) changed; a reused one keeps the date it was rendered.
+  const keyed = jobs.map((j) => ({ ...j, key: stepKey('engrave', lilypondVersion, j.source, { title, part: j.part, format: j.format, note }) }));
+  const hits = await Promise.all(keyed.map((j) => lookup(j.key)));
+  const toMake = keyed.filter((_, i) => !hits[i]);
+  const reusedPdfs = jobs.length - toMake.length;
+  log(`Engraving ${toMake.length} PDF${toMake.length === 1 ? '' : 's'}${reusedPdfs ? ` (${reusedPdfs} unchanged, reused)` : ''}`);
+  const entry = (j, path, wasReused) => ({
+    path,
+    name: `${j.base}.pdf`,
+    kind: j.kind,
+    format: j.format,
+    ...(j.kind === 'part' ? { part: j.part } : {}),
+    ...(j.transposition ? { transposition: j.transposition } : {}),
+    ...(wasReused ? { reused: true } : {}),
+  });
+  keyed.forEach((j, i) => hits[i] && outputs.push(entry(j, hits[i].path, true)));
+  if (reusedPdfs) reused.push(`Engraving: ${reusedPdfs} of ${jobs.length} PDFs reused — their LilyPond source has not changed.`);
+  await pool(toMake, 3, async (j) => {
     try {
       const path = await compile(tools, outDir, j.base, j.source);
       await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note });
-      outputs.push({
-        path,
-        name: `${j.base}.pdf`,
-        kind: j.kind,
-        format: j.format,
-        ...(j.kind === 'part' ? { part: j.part } : {}),
-        ...(j.transposition ? { transposition: j.transposition } : {}),
-      });
+      await cache.put(j.key, path);
+      outputs.push(entry(j, path, false));
     } catch (err) {
       warnings.push(String(err.message || err));
     }
@@ -363,23 +427,16 @@ export async function renderMusicXml(opts) {
 
   // MIDI → fidelity check → MP3.
   let checks = null;
-  log('Rendering MIDI');
-  const midiPath = await compile(tools, workDir, 'band', midiLy(src), 'midi');
+  const audio = await renderAudio({ tools, workDir, outDir, songSlug, midiSource: midiLy(src), lilypondVersion, cache, force: opts.force, reused, warnings, log, mp3: opts.audio !== false });
+  const midiPath = audio.midiPath;
   if (opts.referenceMidi && (await exists(opts.referenceMidi))) {
     checks = compareMidi(parseMidi(await readFile(opts.referenceMidi)), parseMidi(await readFile(midiPath)));
   }
-  if (opts.audio !== false) {
-    log('Rendering MP3');
-    const wav = join(workDir, 'band.wav');
-    const mp3 = join(outDir, `${songSlug}-band.mp3`);
-    try {
-      await run(tools.fluidsynth, fluidsynthArgs(await pickSoundfont(tools.soundfont), midiPath, wav));
-      await run(tools.lame, lameArgs(wavPeak(await readFile(wav)), wav, mp3));
-      outputs.push({ path: mp3, name: `${songSlug}-band.mp3`, kind: 'audio' });
-    } catch (err) {
-      warnings.push(`Audio failed: ${String(err.stderr || err.message).split('\n')[0]}`);
-    }
-  }
+  if (audio.mp3) outputs.push(audio.mp3);
+  // MIDI tracks after the tempo track, one per staff of the full score in
+  // order (derived parts are engraved only): what a practice mix picks from.
+  const staffNames = src.parts.filter((p) => !p.derivedFrom).map((p) => p.name);
+  const tracks = midiTrackCount(await readFile(midiPath)) === staffNames.length + 1 ? staffNames : null;
 
   const passed = Boolean(checks) && checks.filter((c) => !c.drums).every((c) => c.match >= PASS_THRESHOLD);
   outputs.sort((a, b) => a.name.localeCompare(b.name));
@@ -398,6 +455,113 @@ export async function renderMusicXml(opts) {
       passed,
       warnings,
       versions: { ...(opts.versions ?? {}), lilypond: lilypondVersion },
+      reused,
     },
+    midi: { path: midiPath, tracks },
+    xmlPath,
   };
+}
+
+/**
+ * Compile the MIDI score and render the band MP3, each skipped when its inputs
+ * are unchanged (the MIDI by its source text, the MP3 by the MIDI's bytes, the
+ * sound set and the render settings).
+ *
+ * @returns {Promise<{ midiPath: string, mp3: PipelineOutput | null }>}
+ */
+async function renderAudio({ tools, workDir, outDir, songSlug, midiSource, lilypondVersion, cache, force, reused, warnings, log, mp3: wantMp3 = true }) {
+  const lookup = (key) => (force ? Promise.resolve(null) : cache.get(key));
+  const midiKey = stepKey('midi', lilypondVersion, midiSource);
+  const midiHit = await lookup(midiKey);
+  let midiPath;
+  if (midiHit) {
+    log('Rendering MIDI: unchanged, reused');
+    reused.push('MIDI: reused — the MIDI score has not changed.');
+    midiPath = midiHit.path;
+  } else {
+    log('Rendering MIDI');
+    midiPath = await compile(tools, workDir, 'band', midiSource, 'midi');
+    await cache.put(midiKey, midiPath);
+  }
+  if (!wantMp3) return { midiPath, mp3: null };
+  const wav = join(workDir, 'band.wav');
+  const mp3 = join(outDir, `${songSlug}-band.mp3`);
+  try {
+    const soundfont = await pickSoundfont(tools.soundfont);
+    const mp3Key = stepKey('mp3', midiHit?.sha256 ?? (await hashFile(midiPath)), await soundfontId(soundfont), renderSettings());
+    const mp3Hit = await lookup(mp3Key);
+    if (mp3Hit) {
+      log('Rendering MP3: unchanged, reused');
+      reused.push('Audio: band MP3 reused — the MIDI, sound set and render settings have not changed.');
+      return { midiPath, mp3: { path: mp3Hit.path, name: `${songSlug}-band.mp3`, kind: 'audio', reused: true } };
+    }
+    log('Rendering MP3');
+    await run(tools.fluidsynth, fluidsynthArgs(soundfont, midiPath, wav));
+    await run(tools.lame, lameArgs(wavPeak(await readFile(wav)), wav, mp3));
+    await cache.put(mp3Key, mp3);
+    return { midiPath, mp3: { path: mp3, name: `${songSlug}-band.mp3`, kind: 'audio' } };
+  } catch (err) {
+    warnings.push(`Audio failed: ${String(err.stderr || err.message).split('\n')[0]}`);
+    return { midiPath, mp3: null };
+  }
+}
+
+/**
+ * Re-render a song's audio from its stored LilyPond master (the full-score
+ * .ly a build keeps), without reading or engraving anything: for drafts built
+ * before the build cache, whose AI-corrected notes live only in that file.
+ * Each staff gets its instrument sound; swing and tempo come from the caller.
+ *
+ * @param {object} opts
+ * @param {string} opts.scoreLyPath
+ * @param {string} opts.songSlug
+ * @param {string} opts.workDir
+ * @param {{ first: number, second: number, unit: number }|null} [opts.swing]
+ * @param {number|null} [opts.tempo]  Quarter-note BPM when the music sets none.
+ * @param {import('./build-cache.js').BuildCache} [opts.cache]
+ * @param {boolean} [opts.force]
+ * @param {(msg: string) => void} [opts.log]
+ * @param {NodeJS.ProcessEnv} [opts.env]
+ */
+export async function refreshAudioFromLy(opts) {
+  const log = opts.log ?? (() => {});
+  const tools = toolPaths(opts.env);
+  const warnings = [];
+  const reused = [];
+  await mkdir(opts.workDir, { recursive: true });
+  const outDir = join(opts.workDir, 'out');
+  await mkdir(outDir, { recursive: true });
+  let lilypondVersion = '';
+  try {
+    lilypondVersion = (await run(tools.lilypond, ['--version'])).stdout.split('\n')[0].trim();
+  } catch {
+    /* reported as empty */
+  }
+  const { source, tracks, hasTempo } = midiFromScoreLy(await readFile(opts.scoreLyPath, 'utf8'), { swing: opts.swing ?? null, tempo: opts.tempo ?? null });
+  if (!hasTempo && !opts.tempo) warnings.push('No tempo found; LilyPond plays at its default speed.');
+  log(`Planned ${tracks.length} staves from the stored LilyPond master${opts.swing ? ` (swing ${opts.swing.first}:${opts.swing.second})` : ''}`);
+  const audio = await renderAudio({ tools, workDir: opts.workDir, outDir, songSlug: opts.songSlug, midiSource: source, lilypondVersion, cache: opts.cache ?? noCache, force: opts.force, reused, warnings, log });
+  const ok = midiTrackCount(await readFile(audio.midiPath)) === tracks.length + 1;
+  return { mp3: audio.mp3, midi: { path: audio.midiPath, tracks: ok ? tracks : null }, warnings, reused, lilypondVersion };
+}
+
+/** Number of MTrk chunks in a Standard MIDI File. */
+export function midiTrackCount(buf) {
+  let n = 0;
+  for (let off = 14; off + 8 <= buf.length; off += 8 + buf.readUInt32BE(off + 4)) if (buf.toString('ascii', off, off + 4) === 'MTrk') n += 1;
+  return n;
+}
+
+/** The render settings, as text: part of every audio cache key. */
+export function renderSettings() {
+  return [...fluidsynthArgs('SF', 'MIDI', 'WAV'), '|', ...lameArgs(1, 'WAV', 'MP3')].join(' ');
+}
+
+/** A sound set's identity for cache keys (path + size: the packages never edit in place). */
+export async function soundfontId(path) {
+  try {
+    return `${path}:${(await stat(path)).size}`;
+  } catch {
+    return path;
+  }
 }

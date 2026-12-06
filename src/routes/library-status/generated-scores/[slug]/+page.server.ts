@@ -86,6 +86,8 @@ export function load({ params }) {
           outputs: build.outputs,
           ai: build.report.ai ?? null,
           published: build.published ?? null,
+          reused: build.report.reused ?? [],
+          practiceMixes: Boolean(build.audio?.tracks?.length),
         }
       : null,
     parts,

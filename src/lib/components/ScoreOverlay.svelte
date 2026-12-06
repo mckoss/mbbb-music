@@ -132,6 +132,8 @@
   });
 
   const practicePartOptions = $derived(partOptions.map((o) => ({ value: o.sha, label: o.label })));
+  // The part being practised, for "boosted" / "minus" practice mixes of it.
+  const practicePart = $derived({ instrumentSlug: currentPart?.instrumentSlug ?? instrument, partNumber: currentPart?.partNumber ?? null });
 
   // Recordings live in PracticePlayer (pickers + transport + fallback, shared
   // with the gig practice bar); this count is only for the no-chart hint below.
@@ -267,6 +269,7 @@
           {tune}
           partOptions={practicePartOptions}
           selectedPart={current?.sha ?? ''}
+          {practicePart}
           onPartChange={setPart}
         />
         {#if readAsOptions.length}
@@ -392,7 +395,7 @@
       <!-- Audio gets its own full-width row. A reference video (if any) sits at
            the right of it as a small thumbnail that opens YouTube in a new tab. -->
       <div class="player-row">
-        <PracticePlayer {tune} />
+        <PracticePlayer {tune} {practicePart} />
         {#if videoUrl}
           <a class="video-link" href={videoUrl} target="_blank" rel="noopener" title="Open reference video on YouTube">
             {#if videoId}

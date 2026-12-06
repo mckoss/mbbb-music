@@ -46,7 +46,7 @@ export function buildProgress(lines: { msg: string }[], opts: { pdf: boolean }):
       part = { index: Number(reading[1]), total: Number(reading[2]) };
       at = (READ_SHARE * (part.index - 1)) / part.total;
       partName = reading[3];
-      stage = `Part ${part.index} of ${part.total} — ${partName} · ${/^skipped/.test(reading[4]) ? 'skipped' : 'reading its notes'}`;
+      stage = `Part ${part.index} of ${part.total} — ${partName} · ${/^skipped/.test(reading[4]) ? 'skipped' : /^PDF unchanged/.test(reading[4]) ? 'unchanged, notes reused' : 'reading its notes'}`;
     } else if (page && part) {
       // With AI, OMR is ~30% of a part's time and the page calls the rest.
       const within = 0.3 + (0.7 * (Number(page[1]) - 1)) / Number(page[2]);
