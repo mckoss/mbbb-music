@@ -197,7 +197,9 @@ const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
  * @returns {PreppedPart}
  */
 export function prepPart(xml, info) {
-  const body = xml.match(/<part\b[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '';
+  // OMR "lyrics" on an instrument part are misread text (Solo, rit., chord
+  // names); drop them so they neither print under the staff nor trip the engraver.
+  const body = (xml.match(/<part\b[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '').replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
   const measures = splitMeasures(body);
   const clef = body.match(/<clef\b[^>]*>\s*<sign>([A-Z]+)<\/sign>/)?.[1] ?? 'G';
   const t = transposeFor(info.instrumentSlug ?? '', info.key ?? null, clef);

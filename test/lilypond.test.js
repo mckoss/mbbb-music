@@ -521,3 +521,23 @@ test('stampCorners prints the source note before the date, and drops it on a cro
   assert.match(lyreText, /Dec 6, 2026/);
   assert.doesNotMatch(lyreText, /LilyPond/, 'the note gives way to a long Lyre header');
 });
+
+test('a part with lyrics engraves (score and part keep their \\lyricsto text)', { skip: !hasLilypond && 'LilyPond not installed' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-ly-lyrics-'));
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Trumpet</part-name></score-part><score-part id="P2"><part-name>Trombone</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><lyric number="1"><syllabic>single</syllabic><text>Solo</text></lyric></note></measure></part>
+<part id="P2"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>`;
+  writeFileSync(join(dir, 's.musicxml'), xml);
+  execFileSync('musicxml2ly', ['--absolute', '--midi', '-o', join(dir, 'c.ly'), join(dir, 's.musicxml')], { stdio: 'ignore' });
+  const converted = readFileSync(join(dir, 'c.ly'), 'utf8');
+  assert.ok(musicVariables(converted).has('PartPOneVoiceOneLyricsOne'));
+  const src = planSong(converted, readParts(xml));
+  writeFileSync(join(dir, 'score.ly'), fullScoreLy(src, 'Test'));
+  writeFileSync(join(dir, 'part.ly'), partLy(src, src.parts[0], 'Test', 'lyre'));
+  execFileSync('lilypond', ['-o', 'score', 'score.ly'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('lilypond', ['-o', 'part', 'part.ly'], { cwd: dir, stdio: 'ignore' });
+  assert.ok(existsSync(join(dir, 'score.pdf')) && existsSync(join(dir, 'part.pdf')));
+});
