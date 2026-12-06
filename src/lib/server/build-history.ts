@@ -15,7 +15,7 @@ import { dirname, resolve } from 'node:path';
 
 import { loadConfig } from '../../sync/config.js';
 import type { AiUsage } from '$lib/ai-spend';
-import { readState } from './lilypond-store.js';
+import { readState, type OmrPartReport } from './lilypond-store.js';
 
 /** One file a build made (stored in data/cas). */
 export interface HistoryFile {
@@ -62,6 +62,8 @@ export interface BuildHistoryEntry {
   reused?: string[];
   /** An admin forced every step to run again. */
   force?: boolean;
+  /** PDF builds: what OMR read and the AI changed, part by part. */
+  review?: OmrPartReport[];
   /** The server process that ran it (to spot builds a restart cut off). */
   bootId: string;
 }

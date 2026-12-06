@@ -148,6 +148,8 @@ export async function buildFromPdfs(opts) {
         notes.push(`Style marking "${marking.text}" (${marking.style === 'swing' ? 'the audio swings' : 'played straight'}).`);
       }
       let partXml = fixed.xml;
+      /** @type {import('./correct.js').AiBarChange[]|undefined} */
+      let aiChanges;
       if (opts.ai && ai) {
         // The AI's corrections depend on the page images (the PDF) and the OMR reading.
         const aiKey = stepKey('ai', pdfSha, hashOf(partXml));
@@ -157,6 +159,7 @@ export async function buildFromPdfs(opts) {
           log(`${part.name}: AI corrections reused (PDF and reading unchanged)`);
           partXml = c.xml;
           notes.push(...c.notes);
+          aiChanges = c.changes;
           reusedAi += 1;
         } else {
           // Each page's answer is kept as it arrives, so a build stopped part-way
@@ -172,13 +175,14 @@ export async function buildFromPdfs(opts) {
           reusedAiPages += c.reusedPages;
           partXml = c.xml;
           notes.push(...c.notes);
+          aiChanges = c.changes;
           for (const k of Object.keys(ai)) ai[k] += c.usage[k];
-          await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes });
+          await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes, changes: c.changes });
         }
       }
       const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key });
       prepped.push(p);
-      omr.push({ part: part.name, bars: p.measures.length, notes });
+      omr.push({ part: part.name, bars: p.measures.length, notes, ...(aiChanges ? { aiChanges } : {}) });
     } catch (err) {
       if (err instanceof BuildStopped || stopped()) throw new BuildStopped();
       omr.push({ part: part.name, failed: true, bars: 0, notes: [String(err instanceof Error ? err.message : err)] });

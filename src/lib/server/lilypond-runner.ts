@@ -19,7 +19,7 @@ import { needsAltoHorn } from '../../lilypond/derive.js';
 import { buildFromPdfs } from '../../omr/pipeline.js';
 import { selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
-import { readState, recordBuild, removeBuild, storeBlob, type LilypondBuild, type LilypondOutput } from './lilypond-store.js';
+import { readState, recordBuild, removeBuild, storeBlob, type LilypondBuild, type LilypondOutput, type OmrPartReport } from './lilypond-store.js';
 import { filesOf, saveBuildHistory } from './build-history.js';
 import { addUsage, emptyUsage, type AiUsage } from '$lib/ai-spend';
 
@@ -250,7 +250,8 @@ async function runJob(job: Job) {
       audio: { midiSha256: midi.sha256, tracks: result.midi.tracks },
     });
     job.outputs = stored.length;
-    saveBuildHistory({ id: job.id, files: filesOf(stored, reusedNames), reused: job.reused });
+    const review = (report as { omr?: OmrPartReport[] }).omr;
+    saveBuildHistory({ id: job.id, files: filesOf(stored, reusedNames), reused: job.reused, ...(review ? { review } : {}) });
     job.passed = report.passed;
     for (const w of report.warnings) say(`Warning: ${w}`);
     const aiCost = (report as { ai?: { cost: number } }).ai?.cost;
