@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { writeFetch } from '$lib/client-version';
+  import { buildProgress, fmtElapsed } from '$lib/build-progress';
 
   // One song's versions: every file grouped by origin (the band's originals, the
   // MuseScore master and MuseScore-built parts, LilyPond builds), a preview of
@@ -113,12 +114,23 @@
     status: 'queued' | 'running' | 'done' | 'failed';
     error: string | null;
     lines: { t: number; msg: string }[];
+    kind?: 'mscz' | 'pdf';
+    ai?: boolean;
+    queuedAt?: number;
+    startedAt?: number | null;
   }
   let job = $state<Job | null>(null);
   let aiAvailable = $state(false);
   let statusLoaded = $state(false);
   let buildError = $state<string | null>(null);
   const busy = $derived(job?.status === 'queued' || job?.status === 'running');
+  /** Builds queued or running ahead of this song's (the queue runs one at a time). */
+  let queueAhead = $state(0);
+  let now = $state(Date.now());
+  const progress = $derived(job && busy ? buildProgress(job.lines, { pdf: job.kind === 'pdf' }) : null);
+  const jobTitle = $derived(
+    !job ? '' : job.kind === 'mscz' ? 'Building with LilyPond from the MuseScore master' : job.ai ? 'Building with AI from the band\'s PDFs' : 'Building a draft from the band\'s PDFs',
+  );
 
   async function refreshStatus() {
     try {
@@ -126,7 +138,12 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json();
       const wasBusy = busy;
-      job = [...(d.jobs ?? [])].reverse().find((j: Job) => j.slug === data.slug) ?? null;
+      const all: Job[] = d.jobs ?? [];
+      job = [...all].reverse().find((j: Job) => j.slug === data.slug) ?? null;
+      queueAhead =
+        job?.status === 'queued'
+          ? all.filter((j) => j !== job && (j.status === 'running' || (j.status === 'queued' && (j.queuedAt ?? 0) < (job?.queuedAt ?? 0)))).length
+          : 0;
       aiAvailable = Boolean(d.aiAvailable);
       statusLoaded = true;
       if (wasBusy && !(job?.status === 'queued' || job?.status === 'running')) await invalidateAll();
@@ -157,7 +174,13 @@
     const timer = setInterval(() => {
       if (busy) void refreshStatus();
     }, 2500);
-    return () => clearInterval(timer);
+    const clock = setInterval(() => {
+      if (busy) now = Date.now();
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(clock);
+    };
   });
   const outputs = $derived(data.build?.outputs ?? []);
   const lySource = $derived(outputs.find((o) => o.kind === 'source') ?? null);
@@ -268,6 +291,37 @@
       <p class="count">No LilyPond build for this song yet.</p>
     {/if}
     {#if isAdmin}
+      {#if busy && job}
+        <div class="build-progress" role="status" aria-live="polite">
+          <div class="bp-head">
+            <span class="spinner" aria-hidden="true"></span>
+            <strong>{jobTitle}</strong>
+          </div>
+          {#if job.status === 'queued'}
+            <p class="bp-stage">
+              Waiting in the queue{queueAhead ? ` behind ${queueAhead} other build${queueAhead === 1 ? '' : 's'}` : ''}…
+            </p>
+          {:else if progress}
+            <div class="bp-bar" aria-hidden="true"><span style="width: {Math.round(progress.fraction * 100)}%"></span></div>
+            <p class="bp-stage">
+              <strong>{progress.stage}</strong>
+              {#if job.startedAt}<span class="muted"> · {fmtElapsed(now - job.startedAt)} elapsed</span>{/if}
+            </p>
+            <ul class="bp-log">
+              {#each job.lines.slice(-4) as line (line.t + line.msg)}
+                <li>{line.msg}</li>
+              {/each}
+            </ul>
+          {/if}
+          <p class="hint muted">
+            The build runs on the server: you can leave this page and come back.
+            {#if data.build}The current {data.build.origin === 'omr' ? 'draft' : 'build'} stays as it is until this one finishes.{/if}
+            {#if job.ai}Each page is a separate AI call, so this takes several minutes.{/if}
+          </p>
+        </div>
+      {:else if job?.status === 'failed'}
+        <p class="ly-error">Failed: {job.error}</p>
+      {/if}
       <div class="admin-actions">
         {#if hasMaster}
           <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug] })}
@@ -302,11 +356,6 @@
         {/if}
         {#if data.build}
           <button type="button" class="ly-btn ghost" disabled={busy} onclick={() => act({ action: 'revert', slug: data.slug })}>Remove LilyPond output</button>
-        {/if}
-        {#if busy}
-          <span class="ly-status">{job?.status === 'queued' ? 'Queued' : (job?.lines.at(-1)?.msg ?? 'Running')}…</span>
-        {:else if job?.status === 'failed'}
-          <span class="ly-error">Failed: {job.error}</span>
         {/if}
       </div>
       {#if statusLoaded && !hasMaster && data.parts.length && !aiAvailable}
@@ -491,9 +540,64 @@
     opacity: 0.5;
     cursor: default;
   }
-  .ly-status {
-    color: var(--accent, #1f5f8b);
-    font-size: 0.88rem;
+  .build-progress {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 2px solid var(--accent, #1f5f8b);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent, #1f5f8b) 7%, var(--paper, #fff));
+  }
+  .bp-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.05rem;
+  }
+  .spinner {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border: 3px solid color-mix(in srgb, var(--accent, #1f5f8b) 25%, transparent);
+    border-top-color: var(--accent, #1f5f8b);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 3s;
+    }
+  }
+  .bp-bar {
+    margin-top: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--accent, #1f5f8b) 15%, transparent);
+    overflow: hidden;
+  }
+  .bp-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent, #1f5f8b);
+    transition: width 0.6s ease;
+  }
+  .bp-stage {
+    margin: 8px 0 0;
+  }
+  .bp-log {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.85rem;
+    color: var(--muted, #666);
+  }
+  .build-progress .hint {
+    margin: 8px 0 0;
+    font-size: 0.85rem;
   }
   .ly-error {
     color: #b3261e;
