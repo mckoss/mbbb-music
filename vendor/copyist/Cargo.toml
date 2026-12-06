@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = ["crates/fm-score", "crates/fm-vector", "crates/fm-transcribe", "crates/readback"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+repository = "https://github.com/fermata-music/copyist"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+fm-score = { path = "crates/fm-score", version = "0.1.0" }
+fm-transcribe = { path = "crates/fm-transcribe", version = "0.1.0" }
+anyhow = "1"
+hayro-interpret = { version = "0.9", default-features = false, features = ["embed-fonts"] }
+# the PDF library's fonts, for the names a font gives its glyphs (LilyPond's have no other)
+hayro-font = { version = "0.5", default-features = false }
+hayro-syntax = { version = "0.9", default-features = false, features = ["std"] }
+# the tests and examples read the compiled MusicXML back with it
+readback = { path = "crates/readback" }
+roxmltree = "0.20"
+# an `.mxl` unpacked (fm-score's feature `mxl`), as Fermata's workspace has them: these build in
+# a wasm worker
+zip = { version = "2", default-features = false, features = ["deflate-flate2", "flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# (optional: the review's types for an app that shares them, `--features serde`)
+serde = { version = "1", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+needless_range_loop = "allow"
+
+[profile.dev.package."*"]
+# Reading a PDF's pages is slow at opt-level 0.
+opt-level = 2

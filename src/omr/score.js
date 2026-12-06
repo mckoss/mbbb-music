@@ -71,7 +71,7 @@ function restMeasure(number, duration) {
  * @returns {{ xml: string, notes: string[] }}  repaired xml + what was done
  */
 export function repairMeasures(xml, printed) {
-  const partM = xml.match(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/);
+  const partM = xml.match(/(<part(?=[\s>])[^>]*>)([\s\S]*?)(<\/part>)/);
   if (!partM) return { xml, notes: ['No part found'] };
   let measures = splitMeasures(partM[2]);
   const notes = [];
@@ -199,7 +199,7 @@ const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
 export function prepPart(xml, info) {
   // OMR "lyrics" on an instrument part are misread text (Solo, rit., chord
   // names); drop them so they neither print under the staff nor trip the engraver.
-  const body = (xml.match(/<part\b[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '').replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
+  const body = (xml.match(/<part(?=[\s>])[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '').replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
   const measures = splitMeasures(body);
   const clef = body.match(/<clef\b[^>]*>\s*<sign>([A-Z]+)<\/sign>/)?.[1] ?? 'G';
   const t = transposeFor(info.instrumentSlug ?? '', info.key ?? null, clef);

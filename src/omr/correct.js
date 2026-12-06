@@ -198,7 +198,7 @@ export async function correctPart(opts) {
   let reusedPages = 0;
   /** @type {AiBarChange[]} */
   const changes = [];
-  const partM = opts.xml.match(/(<part\b[^>]*>)([\s\S]*?)(<\/part>)/);
+  const partM = opts.xml.match(/(<part(?=[\s>])[^>]*>)([\s\S]*?)(<\/part>)/);
   if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage, reusedPages, changes };
   const measures = normalizeDivisions([...partM[2].matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]));
   const pages = pagesOf(measures);

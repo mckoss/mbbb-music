@@ -276,7 +276,7 @@ test('a draft rebuild reuses the notes read from unchanged part PDFs', { skip: !
     { pdfPath: await pdf('a.pdf', 'Alto'), name: 'Alto Sax', instrumentSlug: 'alto-sax', key: 'eflat' },
   ];
   const cache = buildCache({ indexPath: join(dir, 'cache.json'), casDir: join(dir, 'cas') });
-  const env = { ...process.env, AUDIVERIS_BIN: audiveris, UNZIP_BIN: unzip };
+  const env = { ...process.env, AUDIVERIS_BIN: audiveris, UNZIP_BIN: unzip, COPYIST_BIN: join(dir, 'no-copyist') };
   const build = (n, extra = {}) =>
     buildFromPdfs({ parts, songSlug: 'song', title: 'Song', tempo: 120, workDir: join(dir, `w${n}`), cache, env, ...extra });
   const runCount = () => (existsSync(runs) ? readFileSync(runs, 'utf8').trim().split('\n').length : 0);
@@ -324,7 +324,7 @@ test('stopping a draft build kills the running OMR tool', { timeout: 60_000 }, a
   setTimeout(() => ctrl.abort(), 500);
   await assert.rejects(
     withAbort(ctrl.signal, () =>
-      buildFromPdfs({ parts, songSlug: 's', title: 'S', workDir: join(dir, 'w'), env: { ...process.env, AUDIVERIS_BIN: audiveris }, log: (l) => lines.push(l) }),
+      buildFromPdfs({ parts, songSlug: 's', title: 'S', workDir: join(dir, 'w'), env: { ...process.env, AUDIVERIS_BIN: audiveris, COPYIST_BIN: join(dir, 'no-copyist') }, log: (l) => lines.push(l) }),
     ),
     BuildStopped,
   );

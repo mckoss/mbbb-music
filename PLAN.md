@@ -271,19 +271,30 @@ exported by MuseScore, bar by bar and note by note (pitch and length).
   don't add up (about 51 of 274). Review mode never refuses an engraved PDF,
   only scans and unknown fonts; it flagged 1,714 bars in 256 PDFs.
 
-**Proposed use (not built):**
-1. Read each part PDF with copyist's review mode first.
-2. Keep its reading when its bar count agrees with the measure numbers printed
-   at system starts (`systemStartNumbers`) and it raises few questions.
-   Otherwise fall back to Audiveris + bar repair, as today.
-3. Run the AI pass only on the pages holding flagged bars, or on fallback
-   parts. Most engraved parts would then cost nothing.
+**Built (v1.86.0): copyist is the first reader.**
+1. Each part PDF is read with copyist's review mode (`src/omr/copyist.js`,
+   via our CLI `native/copyist-read` over the vendored snapshot in
+   `vendor/copyist/`; Dockerfile stage `copyist`, `COPYIST_BIN`).
+2. `checkStructure` compares its line starts with the printed measure numbers:
+   a constant offset is fine, offset growth is a collapsed multi-bar rest and is
+   expanded, and a different line count or a line with too many bars sends the
+   part to Audiveris + bar repair, as before. On the trial this kept 161 of 211
+   parts (90.9% of notes matched; a sample scored 94.1% vs Audiveris's 91.4%).
+   A scan or an unknown font is refused and also goes to Audiveris.
+3. The AI pass still checks every page of every part (copyist's doubtful bars
+   are listed in the report). An admin can pick **Audiveris only** per song on
+   its Generated page when copyist's parts look wrong; the choice sticks.
 
-Integration means a Rust build of a pinned copyist release in the Dockerfile,
-or its WebAssembly build run from Node. Its MusicXML output enters at
-`omrPdf`, and everything after it is unchanged. copyist is weeks old with one
-main author, so pin an exact version. Upstream asks for PDFs it gets wrong, but
-the band's are copyrighted, so report failures by description only.
+**Follow-ups:**
+- **Check upstream copyist for updates** every month or two
+  (`vendor/copyist/SNAPSHOT.md` has the refresh steps). It is weeks old with
+  one main author; re-run this trial before adopting a new snapshot, and bump
+  `COPYIST_SNAPSHOT` so every part is read again. Upstream asks for PDFs it
+  gets wrong, but the band's are copyrighted, so report failures by
+  description only.
+- Run the AI pass only on pages holding flagged bars (or fallback parts), to
+  cut cost, once copyist's unflagged bars prove reliable in review.
+- A per-part reader override, if a song mixes good and bad copyist parts.
 
 ### Decision gate
 

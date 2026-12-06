@@ -1,12 +1,15 @@
 // Build a master score for a PDF-only song (PLAN.md "PDF -> Notation"):
 //
-//   each part PDF ──Audiveris OMR──▶ MusicXML (written pitch, one part)
-//     ──repairMeasures (printed system numbers)──▶ correct bar counts
+//   each part PDF ──copyist (reads the engraving's vectors)──▶ MusicXML, checked
+//     against the printed system numbers (checkStructure)
+//   or, when copyist refuses the PDF, fails that check, or an admin picks it:
+//     ──Audiveris OMR──▶ MusicXML ──repairMeasures (printed system numbers)──▶ correct bar counts
 //     ──prepPart──▶ named, transposing, with a MIDI sound
 //   all parts ──mergeParts──▶ one score ──renderMusicXml──▶ full score, .ly, band MP3
 //
-// No AI here: the result is a draft, reported with every repair and gap, and it
-// does not replace the band's own part PDFs. Drum parts are skipped — OMR can't
+// The optional AI pass (correct.js) then checks every page against its image.
+// The result is a draft, reported with every repair and gap, and it does not
+// replace the band's own part PDFs. Drum parts are skipped — OMR can't
 // read one-line percussion staves.
 
 import { execFile } from 'node:child_process';
@@ -20,6 +23,7 @@ import { pdfPageText } from './pdf-text.js';
 import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.js';
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
 import { correctPart } from './correct.js';
+import { checkStructure, copyistAvailable, CopyistRefused, COPYIST_SNAPSHOT, readWithCopyist } from './copyist.js';
 import { renderMusicXml } from '../lilypond/pipeline.js';
 import { hashFile, hashOf, noCache, stepKey } from '../lilypond/build-cache.js';
 
@@ -82,6 +86,8 @@ async function omrPdf(tools, pdfPath, outDir) {
  *   OMR reading (and AI corrections) while its PDF is unchanged, and every
  *   unchanged LilyPond step.
  * @param {boolean} [opts.force]  Read every PDF (and run the AI) again.
+ * @param {'auto'|'audiveris'} [opts.reader]  auto (default): copyist first, Audiveris
+ *   when copyist can't read a PDF well; audiveris: an admin's override for this song.
  * @param {(msg: string) => void} [opts.log]
  * @param {NodeJS.ProcessEnv} [opts.env]
  */
@@ -103,6 +109,9 @@ export async function buildFromPdfs(opts) {
     await cache.put(key, path);
   };
   let reusedReads = 0;
+  const reader = opts.reader === 'audiveris' ? 'audiveris' : 'auto';
+  const haveCopyist = reader === 'auto' && (await copyistAvailable(opts.env));
+  if (reader === 'auto' && !haveCopyist) warnings.push('copyist is not installed on this server (COPYIST_BIN); every part was read with Audiveris.');
   let reusedAi = 0;
   let reusedAiPages = 0;
 
@@ -119,12 +128,13 @@ export async function buildFromPdfs(opts) {
     const pdf = join(dir, 'part.pdf'); // Audiveris needs the .pdf extension
     await copyFile(part.pdfPath, pdf);
     try {
-      // The OMR reading (with its bar repair) depends only on the PDF's bytes.
+      // The reading (with its bar repair) depends only on the PDF's bytes and
+      // the reader: copyist's key covers its fallback to Audiveris too.
       const pdfSha = await hashFile(pdf);
-      const omrKey = stepKey('omr', pdfSha);
+      const omrKey = haveCopyist ? stepKey('read', 'copyist', COPYIST_SNAPSHOT, pdfSha) : stepKey('omr', pdfSha);
       const omrHit = await lookup(omrKey);
       const pages = await pdfPageText(pdf);
-      /** @type {{ raw: string, xml: string, notes: string[] }} */
+      /** @type {{ raw: string, xml: string, notes: string[], reader?: 'copyist'|'audiveris', flagged?: number }} */
       let read;
       if (omrHit) {
         log(`${which}: PDF unchanged, reusing its notes`);
@@ -132,9 +142,53 @@ export async function buildFromPdfs(opts) {
         reusedReads += 1;
       } else {
         log(`${which}: reading the notes from its PDF`);
-        const { xml: raw, movements } = await omrPdf(tools, pdf, join(dir, 'omr'));
-        const fixed = repairMeasures(raw, systemStartNumbers(pages));
-        read = { raw, xml: fixed.xml, notes: [...(movements > 1 ? [`OMR split the PDF into ${movements} pieces; only the first was used.`] : []), ...fixed.notes] };
+        const printed = systemStartNumbers(pages);
+        /** Why copyist's reading wasn't used (null when it was). */
+        let fallback = null;
+        read = null;
+        if (haveCopyist) {
+          try {
+            const c = await readWithCopyist(pdf, dir, opts.env);
+            const s = checkStructure(c.xml, printed);
+            if (s.ok) {
+              const flagged = c.info.questions;
+              // copyist can list a doubtful bar more than once.
+              c.info.questionBars = [...new Set(c.info.questionBars)];
+              read = {
+                raw: c.xml,
+                xml: s.xml,
+                reader: 'copyist',
+                flagged,
+                notes: [
+                  `Read by copyist from the PDF's engraving: ${c.info.bars} bars${flagged ? `; ${flagged} bar${flagged === 1 ? '' : 's'} it was unsure of (${c.info.questionBars.slice(0, 12).join(', ')}${c.info.questionBars.length > 12 ? ', …' : ''})` : ''}.`,
+                  ...c.info.notices.map((n) => `copyist: ${n}.`),
+                  ...s.notes,
+                ],
+              };
+              log(`${part.name}: copyist read ${c.info.bars} bars${flagged ? `, ${flagged} unsure` : ''}`);
+            } else {
+              fallback = `its reading didn't match the printed bar numbers (${s.reason})`;
+            }
+          } catch (err) {
+            if (err instanceof BuildStopped || stopped()) throw new BuildStopped();
+            fallback = err instanceof CopyistRefused ? `it could not read this PDF (${err.message})` : `it failed (${err instanceof Error ? err.message : err})`;
+          }
+          if (fallback) log(`${part.name}: copyist ${fallback.replace(/^its /, '')} — reading with Audiveris instead`);
+        }
+        if (!read) {
+          const { xml: raw, movements } = await omrPdf(tools, pdf, join(dir, 'omr'));
+          const fixed = repairMeasures(raw, printed);
+          read = {
+            raw,
+            xml: fixed.xml,
+            reader: 'audiveris',
+            notes: [
+              ...(fallback ? [`Read by Audiveris: copyist was not used because ${fallback}.`] : reader === 'audiveris' ? ['Read by Audiveris (chosen for this song by an admin).'] : ['Read by Audiveris.']),
+              ...(movements > 1 ? [`OMR split the PDF into ${movements} pieces; only the first was used.`] : []),
+              ...fixed.notes,
+            ],
+          };
+        }
         await putJson(omrKey, join(dir, 'omr.json'), read);
       }
       const xml = read.raw;
@@ -182,7 +236,7 @@ export async function buildFromPdfs(opts) {
       }
       const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key });
       prepped.push(p);
-      omr.push({ part: part.name, bars: p.measures.length, notes, ...(aiChanges ? { aiChanges } : {}) });
+      omr.push({ part: part.name, bars: p.measures.length, notes, reader: read.reader ?? 'audiveris', ...(read.flagged != null ? { flagged: read.flagged } : {}), ...(aiChanges ? { aiChanges } : {}) });
     } catch (err) {
       if (err instanceof BuildStopped || stopped()) throw new BuildStopped();
       omr.push({ part: part.name, failed: true, bars: 0, notes: [String(err instanceof Error ? err.message : err)] });
@@ -205,7 +259,7 @@ export async function buildFromPdfs(opts) {
 
   const reused = [];
   const read = omr.filter((o) => !o.skipped).length;
-  if (reusedReads) reused.push(`Reading notes: ${reusedReads} of ${read} part PDFs reused — those PDFs have not changed, so OMR did not run on them.`);
+  if (reusedReads) reused.push(`Reading notes: ${reusedReads} of ${read} part PDFs reused — those PDFs have not changed, so they were not read again.`);
   if (reusedAi) reused.push(`AI corrections: reused for ${reusedAi} part${reusedAi === 1 ? '' : 's'} — PDF and reading unchanged, so no AI calls were made for ${reusedAi === 1 ? 'it' : 'them'}.`);
   if (reusedAiPages) reused.push(`AI pages: ${reusedAiPages} page answer${reusedAiPages === 1 ? '' : 's'} reused from an earlier build that stopped part-way — not paid for again.`);
   const { outputs, report, midi } = await renderMusicXml({

@@ -35,6 +35,10 @@ export interface OmrPartReport {
   notes: string[];
   skipped?: string;
   failed?: boolean;
+  /** Which reader's notes the part uses: copyist (the PDF's engraving) or Audiveris (OMR). */
+  reader?: 'copyist' | 'audiveris';
+  /** Bars copyist was unsure of (left for review / the AI pass). */
+  flagged?: number;
   /** Bars the AI changed after reviewing the part (both readings as printed). */
   aiChanges?: { page: number; bar: number | null; omr: string | null; ai: string | null }[];
 }
@@ -86,6 +90,8 @@ export interface LilypondBuild {
    * unless forced.
    */
   notesFromLy?: boolean;
+  /** An admin chose Audiveris over copyist for this song's PDFs; later builds keep it until changed. */
+  reader?: 'audiveris';
   /**
    * A draft (origin 'omr') an admin reviewed and published: its parts replace
    * the band's PDFs for players, like any LilyPond build. A rebuild clears it.

@@ -38,3 +38,7 @@ tmp/
 /blob-report/
 /e2e/.data/
 
+
+# Rust build output for the copyist PDF reader (native/copyist-read, vendor/copyist).
+/native/copyist-read/target/
+/vendor/copyist/target/

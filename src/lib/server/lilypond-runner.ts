@@ -53,6 +53,8 @@ export interface Job {
   force: boolean;
   /** Steps skipped because their inputs had not changed, in words. */
   reused: string[];
+  /** PDF songs: copyist first with Audiveris as fallback (auto), or Audiveris only (an admin's override). */
+  reader: 'auto' | 'audiveris';
 }
 
 /** True when the server can run the AI correction pass. */
@@ -95,7 +97,7 @@ function planFor(slug: string): Plan | null {
  * Queue songs for a LilyPond build (skipping ones already queued or running).
  * Returns the slugs actually queued and those with nothing to build from.
  */
-export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean; force?: boolean } = {}): { queued: string[]; skipped: string[] } {
+export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?: boolean; force?: boolean; reader?: 'auto' | 'audiveris' } = {}): { queued: string[]; skipped: string[] } {
   const queued: string[] = [];
   const skipped: string[] = [];
   for (const slug of [...new Set(slugs)]) {
@@ -125,6 +127,8 @@ export function enqueue(slugs: string[], requestedBy: string | null, opts: { ai?
       force: Boolean(opts.force),
       reused: [],
       stoppedBy: null,
+      // Unless asked, keep the reader the song's last build used (an override sticks).
+      reader: opts.reader ?? (readState().songs[slug]?.reader === 'audiveris' ? 'audiveris' : 'auto'),
     });
     queued.push(slug);
   }
@@ -212,6 +216,7 @@ async function runJob(job: Job) {
             workDir: join(workDir, 'build'),
             cache,
             force: job.force,
+            reader: job.reader,
             // The SDK reads ANTHROPIC_API_KEY from the environment (Railway variable).
             ai: job.ai
               ? {
@@ -248,6 +253,7 @@ async function runJob(job: Job) {
       report,
       musicxmlSha256: xml.sha256,
       audio: { midiSha256: midi.sha256, tracks: result.midi.tracks },
+      ...(plan.kind === 'pdf' && job.reader === 'audiveris' ? { reader: 'audiveris' as const } : {}),
     });
     job.outputs = stored.length;
     const review = (report as { omr?: OmrPartReport[] }).omr;

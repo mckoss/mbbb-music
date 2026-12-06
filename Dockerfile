@@ -12,9 +12,23 @@
 #   - Audiveris 5.11 (optical music recognition, bundles its own Java runtime;
 #     needs libgtk-3 even headless) and Tesseract English data, for draft
 #     masters of PDF-only songs (src/omr)
+#   - copyist-read, our CLI around the copyist PDF music reader (Rust), built
+#     from the vendored snapshot in vendor/copyist (see its SNAPSHOT.md) and
+#     native/copyist-read in the Rust stage below; COPYIST_BIN points at it
 # Keep the cloud dev environment's setup script in step with this file.
 
 FROM node:24.22.3-bookworm-slim AS node
+
+# copyist-read, built offline-reproducibly from vendored sources and the
+# committed Cargo.lock. Bookworm's glibc (2.36) is older than Ubuntu 24.04's,
+# so the binary runs in the final image.
+FROM rust:1.97.0-slim-bookworm AS copyist
+WORKDIR /src
+COPY vendor/copyist vendor/copyist
+COPY native/copyist-read native/copyist-read
+RUN cargo build --release --locked --manifest-path native/copyist-read/Cargo.toml \
+      --target-dir /tmp/copyist-target \
+ && install -m 0755 /tmp/copyist-target/release/copyist-read /usr/local/bin/copyist-read
 
 FROM ubuntu:24.04 AS base
 ENV DEBIAN_FRONTEND=noninteractive
@@ -45,13 +59,19 @@ RUN curl -fsSL -o /tmp/audiveris.deb "$AUDIVERIS_URL" \
  && mkdir -p /root/.config/AudiverisLtd/audiveris/tessdata \
  && curl -fsSL -o /root/.config/AudiverisLtd/audiveris/tessdata/eng.traineddata "$TESSDATA_URL"
 COPY scripts/mscore-headless.sh /usr/local/bin/mscore
+COPY --from=copyist /usr/local/bin/copyist-read /usr/local/bin/copyist-read
 ENV MSCORE_BIN=/usr/local/bin/mscore XDG_RUNTIME_DIR=/tmp/runtime-root \
     SOUNDFONT_PATH=/usr/share/sounds/sf3/MuseScore_General_Full.sf3 \
-    AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris
+    AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris \
+    COPYIST_BIN=/usr/local/bin/copyist-read
 # Fail the build if any pipeline tool cannot run.
 RUN lilypond --version | head -1 && mscore --version \
  && fluidsynth --version | head -1 && lame --version | head -1 && test -s "$SOUNDFONT_PATH" \
- && "$AUDIVERIS_BIN" -help | grep -q Syntax && echo "Audiveris OK"
+ && "$AUDIVERIS_BIN" -help | grep -q Syntax && echo "Audiveris OK" \
+ && printf 'not a pdf' > /tmp/not.pdf \
+ && { "$COPYIST_BIN" /tmp/not.pdf /tmp/not.musicxml > /tmp/copyist.out; test $? -eq 3; } \
+ && grep -q '"ok":false' /tmp/copyist.out && rm /tmp/not.pdf /tmp/copyist.out \
+ && echo "copyist-read OK"
 
 FROM base AS build
 WORKDIR /app

@@ -88,6 +88,8 @@ export function load({ params }) {
           published: build.published ?? null,
           reused: build.report.reused ?? [],
           practiceMixes: Boolean(build.audio?.tracks?.length),
+          reader: build.reader ?? 'auto',
+          readers: (build.report.omr ?? []).filter((o) => !o.skipped && !o.failed).map((o) => ({ part: o.part, reader: o.reader ?? 'audiveris', flagged: o.flagged ?? null })),
         }
       : null,
     parts,

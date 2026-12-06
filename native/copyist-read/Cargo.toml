@@ -1,0 +1,23 @@
+# copyist-read: the server's command-line wrapper around the vendored copyist PDF reader
+# (vendor/copyist, see vendor/copyist/SNAPSHOT.md). Built in the Dockerfile's Rust stage and
+# installed as /usr/local/bin/copyist-read (COPYIST_BIN).
+#
+#   copyist-read PART.pdf OUT.musicxml
+#
+# Its own workspace, so building it never builds or resolves the vendored workspace's members.
+[workspace]
+
+[package]
+name = "copyist-read"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+fm-vector = { path = "../../vendor/copyist/crates/fm-vector" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

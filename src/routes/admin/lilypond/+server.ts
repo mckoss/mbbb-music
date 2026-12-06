@@ -2,7 +2,7 @@
 // conversion is started by an admin, enforced here on the server).
 //   GET  /admin/lilypond → { jobs, builds, aiAvailable, aiSpend } — queue state, each song's
 //                          last build, and AI spend totals from the build history
-//   POST /admin/lilypond → { action: 'build', slugs, ai?, force? } | { action: 'build-all' } | { action: 'revert', slug }
+//   POST /admin/lilypond → { action: 'build', slugs, ai?, force?, reader? } | { action: 'build-all' } | { action: 'revert', slug }
 //                          | { action: 'publish', slug, published } (a PDF draft, to players or back)
 //                          | { action: 'stop', slug } (halt a queued or running build; the song keeps its last build)
 // A song with a MuseScore master is converted from it; a PDF-only song gets a
@@ -27,6 +27,7 @@ function builds() {
       builtAt: b.builtAt,
       builtBy: b.builtBy,
       origin: b.origin ?? 'mscz',
+      reader: b.reader ?? 'auto',
       omr: b.report.omr ?? null,
       ai: b.report.ai ?? null,
       masterSha256: b.masterSha256,
@@ -58,7 +59,10 @@ export async function POST({ locals, request }) {
     if (!slugs.length) throw error(400, 'No songs given');
     // body.ai: run the AI correction pass (PDF-only songs; spends API credit).
     // body.force: redo every step, even ones whose inputs haven't changed.
-    return json(enqueue(slugs, by, { ai: body.ai === true, force: body.force === true }));
+    // body.reader: 'audiveris' (override: read the PDFs with Audiveris only) or 'auto'
+    // (copyist first); omitted, the song keeps its last build's choice.
+    const reader = body.reader === 'audiveris' ? 'audiveris' : body.reader === 'auto' ? 'auto' : undefined;
+    return json(enqueue(slugs, by, { ai: body.ai === true, force: body.force === true, ...(reader ? { reader } : {}) }));
   }
   if (body.action === 'build-all') {
     return json(enqueue(allConvertibleSlugs(), by));
