@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
-import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf, DIVISIONS } from '../src/omr/compact.js';
+import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf, resolvePrinted, toPrinted, tiedOver, DIVISIONS } from '../src/omr/compact.js';
 import { correctPart, validatePage, pageFirstBars, pagesOf, usageCost, AI_MODEL, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
 
 const roundTrip = (text, fullBar = 192) => measureToCompact(compactToMeasure('', text, { number: 1, fullBar, tiedFrom: new Set() }));
@@ -205,4 +205,68 @@ test('a stopped AI pass keeps finished pages, and the next run pays only for the
   assert.equal(live.length, 1);
   assert.deepEqual([...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => measureToCompact(m[0])), ['E5w', 'F5w']);
   assert.ok(r.notes.some((n) => /1 page reused from an earlier build/.test(n)));
+});
+
+test('printed accidentals: a flat carries to the barline and over a tie', () => {
+  // The trombone bar the AI got wrong: F-flat, then an F tied to an F with no sign.
+  const r = resolvePrinted(['K-4 Gb3h Fb3s rs rs F3s~ F3q']);
+  assert.deepEqual(r.bars, ['K-4 Gb3h Fb3s rs rs Fb3s~ Fb3q']);
+  // A tie over the barline keeps the flat into the next bar, then the key returns.
+  const t = resolvePrinted(['Fb3h. F3q~', 'F3h F3h'], { fifths: 0 });
+  assert.deepEqual(t.bars, ['Fb3h. Fb3q~', 'Fb3h F3h']);
+});
+
+test('printed accidentals: key signature, naturals, chords, octaves and grace notes', () => {
+  const r = resolvePrinted(['B4q E5q Bn4q B4q', 'B4q B5q C5+E5q gF5s F#5q F5q'], { fifths: -2 });
+  assert.deepEqual(r.bars, ['Bb4q Eb5q B4q B4q', 'Bb4q Bb5q C5+Eb5q gF5s F#5q F#5q']);
+  assert.equal(r.fifths, -2);
+  // A key change on a bar applies from there on.
+  assert.deepEqual(resolvePrinted(['K2 F4q C5q G4h']).bars, ['K2 F#4q C#5q G4h']);
+  // Tuplets keep their accidentals in force too.
+  assert.deepEqual(resolvePrinted(['3(Eb4e E4e E4e) rh.']).bars, ['3(Eb4e Eb4e Eb4e) rh.']);
+});
+
+test('toPrinted is the inverse of resolvePrinted', () => {
+  const actual = ['K-4 Gb3h Fb3s rs rs Fb3s~ Fb3q', 'Fb3h F3h', 'Bb3q B3q Bb3q Db4+Ab4q', 'K0 F#4q F#4q F4h'];
+  const printed = toPrinted(actual);
+  assert.deepEqual(printed.bars, ['K-4 Gb3h Fb3s rs rs F3s~ F3q', 'Fb3h Fn3h', 'B3q Bn3q Bb3q D4+A4q', 'K0 F#4q F4q Fn4h']);
+  assert.deepEqual(resolvePrinted(printed.bars).bars, actual);
+  assert.deepEqual([...tiedOver('C5h E5h~')], [['E5', 0]]);
+  assert.deepEqual([...tiedOver('C5h E5h')], []);
+});
+
+test('correctPart reads printed accidentals from the model and resolves them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-omr-correct-'));
+  const pdfPath = await twoPagePdf(dir);
+  const fnote = (alter, dur, type, tie = '') =>
+    `<note><pitch><step>F</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>3</octave></pitch><duration>${dur}</duration>${tie}<voice>1</voice><type>${type}</type></note>`;
+  const xml = `<score-partwise><part id="P1">
+${bar(1, fnote(-1, 4, 'whole'), '<attributes><divisions>1</divisions><key><fifths>-4</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>')}
+${bar(2, fnote(0, 4, 'whole'))}
+${bar(3, fnote(0, 4, 'whole'), '<print new-page="yes"/>')}
+${bar(4, fnote(0, 4, 'whole'))}
+</part></score-partwise>`;
+  const sent = [];
+  const client = {
+    beta: {
+      messages: {
+        stream(params) {
+          const text = params.messages[0].content.find((c) => c.type === 'text').text;
+          sent.push(text);
+          const bars = /Page 1 of/.test(text) ? ['K-4 Fb3h F3h~', 'F3h Fb3h~'] : ['F3h F3h', 'F3w'];
+          return {
+            async finalMessage() {
+              return { stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ bars, notes: '' }) }] };
+            },
+          };
+        },
+      },
+    },
+  };
+  const r = await correctPart({ xml, pdfPath, partName: 'Trombone', client });
+  const measures = [...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]);
+  // The model is shown the OMR reading as printed (F isn't flat in this key).
+  assert.match(sent[0], /1\. T4\/4 K-4 Fb3w\n2\. F3w/);
+  // Its answer is resolved: the flat carries in the bar, over ties, and across the page turn.
+  assert.deepEqual(measures.map((m) => measureToCompact(m).replace(/^T4\/4 K-4 /, '')), ['Fb3h Fb3h~', 'Fb3h Fb3h~', 'Fb3h F3h', 'F3w']);
 });

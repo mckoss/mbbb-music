@@ -9,7 +9,7 @@ import { abortSignal, throwIfStopped } from '../lilypond/abort.js';
 import { hashOf, stepKey } from '../lilypond/build-cache.js';
 import { pdfPageText } from './pdf-text.js';
 import { renderPdfPages } from './pdf-image.js';
-import { normalizeDivisions, measureToCompact, compactToMeasure, parseCompact, barLength, barTicks, DIVISIONS } from './compact.js';
+import { normalizeDivisions, measureToCompact, compactToMeasure, parseCompact, barLength, barTicks, resolvePrinted, tiedOver, toPrinted, DIVISIONS } from './compact.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 /** USD per million tokens for AI_MODEL (cache writes at 1.25× input, reads $0.20). */
@@ -18,10 +18,10 @@ const EFFORT = 'high';
 
 export const SYSTEM_PROMPT = `You correct optical music recognition (OMR) of one instrumental part from a brass band library, one page at a time.
 
-You get an image of one printed page and the bars OMR read from that page, in order, in the compact notation below. OMR is usually right about pitches but makes structural and rhythm mistakes: multi-bar rests read as one bar, missed or extra bars, a whole line missed, wrong note lengths, spurious or missing ties, missing notes (especially x-noteheads for shouts), a misread time signature, missed repeat signs. Your job is to return the bars exactly as printed on the page.
+You get an image of one printed page and the bars OMR read from that page, in order, in the compact notation below (written the same way: accidentals only where printed). OMR is usually right about pitches but makes structural and rhythm mistakes: multi-bar rests read as one bar, missed or extra bars, a whole line missed, wrong note lengths, spurious or missing ties, missing notes (especially x-noteheads for shouts), a misread time signature, missed repeat signs. Your job is to return the bars exactly as printed on the page.
 
 Notation, one bar per string, tokens separated by spaces:
-- Note: pitch then duration. Pitch is the written pitch as printed (this is a part; never transpose), with the key signature and any accidentals applied, accidentals lasting to the end of the bar: C5, F#4, Bb3 (C4 is middle C). Duration: w whole, h half, q quarter, e eighth, s 16th, t 32nd; add . or .. for dots. Example: F#5e. is a dotted eighth.
+- Note: pitch then duration. Pitch is the note exactly as printed (this is a part; never transpose): its letter and octave (C4 is middle C), plus an accidental only when an accidental sign is printed right before that note: b flat, # sharp, n natural, bb double flat, ## double sharp. Write a plain letter whenever no sign is printed before the note, even when the key signature, an earlier accidental in the bar or a tie makes it sound flat or sharp; the program applies the key signature, accidentals lasting to the end of the bar, and ties over the barline. Example in a key with no flats: a printed bar G-flat half, F-flat 16th, two 16th rests, then an F 16th tied to an F quarter with no signs on those two is Gb3h Fb3s rs rs F3s~ F3q. Duration: w whole, h half, q quarter, e eighth, s 16th, t 32nd; add . or .. for dots. Example: F#5e. is a dotted eighth.
 - Append ~ to a note tied to the next note. Append x for an x notehead (spoken shout): F5qx.
 - Chord: pitches joined with +, one duration: C5+E5q.
 - Rest: r plus duration (rq, re.). A bar that is entirely rest is R.
@@ -107,7 +107,7 @@ export function pageMessage({ partName, pageIndex, pageCount, firstBar, expected
       ? `This page holds bars ${firstBar}–${firstBar + expectedCount - 1} (${expectedCount} bars).`
       : `This page starts at bar ${firstBar ?? '?'}; read how many bars it holds from the image.`,
     '',
-    'OMR reading of this page:',
+    'OMR reading of this page (accidentals as printed):',
     ...bars.map((b, i) => `${i + 1}. ${b}`),
   ];
   return [
@@ -198,6 +198,14 @@ export async function correctPart(opts) {
   let time = [4, 4];
   let fifths = 0;
   const out = [];
+  // The OMR reading as printed (accidentals only where an engraver prints one),
+  // the same form the model answers in.
+  const printed = toPrinted(measures.map(measureToCompact)).bars;
+  /** Pitches tied over from the last bar placed so far (for the next page's answer). */
+  const tiedIntoPage = () => {
+    const last = out.at(-1);
+    return last == null ? new Map() : tiedOver(typeof last === 'string' ? measureToCompact(last) : last.text);
+  };
   for (const [p, idx] of pages.entries()) {
     const origBars = idx.map((i) => measures[i]);
     const expectedCount = firsts[p] != null && firsts[p + 1] != null ? firsts[p + 1] - firsts[p] : null;
@@ -218,7 +226,7 @@ export async function correctPart(opts) {
       expectedCount,
       time: startTime,
       fifths: startFifths,
-      bars: origBars.map(measureToCompact),
+      bars: idx.map((i) => printed[i]),
       png: images[p],
     });
     const pageKey = opts.pageCache ? stepKey('ai', 'page', hashOf(JSON.stringify(content))) : null;
@@ -253,7 +261,10 @@ export async function correctPart(opts) {
       out.push(...origBars);
       continue;
     }
-    const v = validatePage(call.result.bars, { time: startTime, isFirstPage: p === 0 });
+    // The answer is as printed: apply the key, accidentals to the barline and
+    // ties here, so the model never has to.
+    const resolved = resolvePrinted(call.result.bars.map(String), { fifths: startFifths, tiedIn: tiedIntoPage() });
+    const v = validatePage(resolved.bars, { time: startTime, isFirstPage: p === 0 });
     // The printed numbering can disagree with barlines by a bar or two (split or
     // uncounted bars), so a small difference is accepted when every bar checks out.
     const countOk = expectedCount == null || Math.abs(v.parsed.length - expectedCount) <= 2;
@@ -267,6 +278,7 @@ export async function correctPart(opts) {
       if (v.parsed.length !== origBars.length) notes.push(`AI page ${p + 1}: ${origBars.length} → ${v.parsed.length} bars.`);
       if (call.result.notes) notes.push(`AI page ${p + 1}: ${call.result.notes}`);
       time = v.timeAfter;
+      fifths = resolved.fifths;
       continue;
     }
     // Otherwise apply bar by bar where the counts line up and the bar is valid.
