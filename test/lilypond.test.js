@@ -412,6 +412,33 @@ test('cue notes print small and stay out of the MIDI', { skip: !hasLilypond && '
 });
 
 
+test('a swung score plays swung, real-instrument MIDI', { skip: !hasLilypond && 'LilyPond not installed' }, async () => {
+  const { readSwing } = await import('../src/lilypond/musicxml.js');
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-ly-swing-'));
+  const eighths = (o) => ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'].map((st) => `<note><pitch><step>${st}</step><octave>${o}</octave></pitch><duration>1</duration><type>eighth</type></note>`).join('');
+  const part = (id, clef, o) => `<part id="${id}"><measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>${clef[0]}</sign><line>${clef[1]}</line></clef></attributes>
+<direction><direction-type><words>Swing</words></direction-type><sound tempo="120"><swing><first>2</first><second>1</second><swing-type>eighth</swing-type></swing></sound></direction>${eighths(o)}</measure><measure number="2">${eighths(o)}</measure></part>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list>
+<score-part id="P1"><part-name>Trumpet in B♭</part-name></score-part><score-part id="P2"><part-name>Euphonium</part-name></score-part></part-list>
+${part('P1', ['G', 2], 5)}${part('P2', ['F', 4], 3)}</score-partwise>`;
+  writeFileSync(join(dir, 's.musicxml'), xml);
+  execFileSync('musicxml2ly', ['--absolute', '--midi', '-o', join(dir, 'c.ly'), join(dir, 's.musicxml')], { stdio: 'ignore' });
+  const src = { ...planSong(readFileSync(join(dir, 'c.ly'), 'utf8'), readParts(xml)), swing: readSwing(xml) };
+  writeFileSync(join(dir, 'band.ly'), midiLy(src));
+  execFileSync('lilypond', ['-o', 'band', 'band.ly'], { cwd: dir, stdio: 'ignore' });
+  const bytes = readFileSync(join(dir, 'band.midi'));
+  const tracks = parseMidi(bytes).tracks.filter((t) => t.notes.length);
+  assert.equal(tracks.length, 2);
+  for (const t of tracks) {
+    // 2:1 swing: every off-beat eighth lands two-thirds through the beat.
+    assert.deepEqual([...new Set(t.notes.map((n) => (n.beat % 1).toFixed(3)))].sort(), ['0.000', '0.667']);
+  }
+  // General MIDI program changes (0-based): trumpet 56, euphonium as trombone 57 — never piano.
+  const programs = new Set();
+  for (let i = 0; i < bytes.length - 1; i++) if ((bytes[i] & 0xf0) === 0xc0 && bytes[i + 1] < 128) programs.add(bytes[i + 1]);
+  assert.deepEqual([...programs].sort(), [56, 57]);
+});
+
 // A bar musicxml2ly used to crash on: three quarters, then a typeless rest whose
 // length (47 of 48 ticks) is no single note value.
 const ODD_REST = (rest) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1">
