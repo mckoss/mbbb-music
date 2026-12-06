@@ -201,7 +201,7 @@ export async function correctPart(opts) {
       const k = m.match(/<fifths>(-?\d+)<\/fifths>/);
       if (k) fifths = Number(k[1]);
     }
-    log(`AI: ${opts.partName}, page ${p + 1} of ${pages.length}`);
+    log(`${opts.partName}: AI checking page ${p + 1} of ${pages.length} of its PDF`);
     let call;
     try {
       call = await askModel(opts.client, pageMessage({
