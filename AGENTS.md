@@ -192,7 +192,9 @@ overlay offers it as "Read as" (`?as=trumpet`; `transpositionsFor` in
 A rebuild replaces the song's previous LilyPond output (one copy per generated
 file; no generation history). Files a generated part masks — the band's own
 Drive PDFs, or MuseScore-built parts — are never dropped: players see them in
-every part picker as "older version" entries after the current part
+every part picker after the current part — labelled "band original" for the
+band's own PDFs and "older version" for superseded app-built parts (`olderTag`
+in `src/lib/format.ts`)
 (`partsForFormat(..., { withOlder: true })` in `src/lib/resolve.ts`), while
 packets and downloads keep only current files. Each song's page under the
 Generated tab (`/library-status/generated-scores/<slug>`) lists **all versions**
@@ -205,7 +207,10 @@ page (with `?from=` for the back link), and admins can build, rebuild (with AI
 for PDF-only songs) or remove the LilyPond output from it directly. LilyPond PDFs print no title block of their own: the same
 app-owned header and render-date stamp as MuseScore-built parts
 (`src/scores/stamp.js`, via `stampOutput` in `src/lilypond/pipeline.js`) is
-drawn into the reserved top band (1" Letter, 0.5" Lyre). Swing marked in the score (`<swing>`) is applied
+drawn into the reserved top band (1" Letter, 0.5" Lyre). The date is led by a
+source note, "LilyPond 2.24.3 · from MuseScore master" (or "from band PDFs
+(OMR)" / "(OMR + AI)"; `sourceNote` in `src/lilypond/pipeline.js`), which a long
+Lyre header line drops to keep the corner clear. Swing marked in the score (`<swing>`) is applied
 to the MIDI with LilyPond's `\applySwing`, and the fidelity check matches
 onsets within 0.05 beats.
 
@@ -219,7 +224,13 @@ each part (Letter + Lyre). Draft outputs use the ordinary source `lilypond-omr`,
 so they sit beside the band's PDFs and mask nothing; draft *parts* go to
 `tune.draftParts`, never `parts`, so players don't see them — they appear only on
 the song's Generated page (version table and side-by-side compare, which defaults
-to original | draft | "read as" transposition). OMR misreads (a wrong bar length, a missed line) are
+to original | draft | "read as" transposition). After review an admin presses
+**Publish to players** there: the whole song's build is marked `published` in
+`data/lilypond/state.json`, its outputs become the ordinary `lilypond` source and
+replace the band's PDFs like any LilyPond build (originals stay in pickers as
+"band original"). **Unpublish** reverts it to a draft; a rebuild always lands as
+an unpublished draft, and rebuilds read the band's PDFs (masked ones included),
+never the app's own output. OMR misreads (a wrong bar length, a missed line) are
 listed in the report.
 
 **AI correction pass** (`src/omr/correct.js`, admin-only "Build with AI", shown

@@ -68,6 +68,11 @@ export interface LilypondBuild {
   masterSha256: string;
   outputs: LilypondOutput[];
   report: LilypondReport;
+  /**
+   * A draft (origin 'omr') an admin reviewed and published: its parts replace
+   * the band's PDFs for players, like any LilyPond build. A rebuild clears it.
+   */
+  published?: { at: string; by: string | null };
 }
 
 interface StateFile {
@@ -139,6 +144,17 @@ export function recordBuild(slug: string, build: LilypondBuild): void {
   const data = readState();
   data.songs[slug] = build;
   writeState(data);
+}
+
+/** Publish (or unpublish) a song's draft build to players. False when there is no draft. */
+export function setPublished(slug: string, published: boolean, by: string | null): boolean {
+  const data = readState();
+  const build = data.songs[slug];
+  if (!build || build.origin !== 'omr') return false;
+  if (published) build.published = { at: new Date().toISOString(), by };
+  else delete build.published;
+  writeState(data);
+  return true;
 }
 
 /** Remove a song's LilyPond outputs from the library (blobs stay in the CAS). */

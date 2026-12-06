@@ -461,3 +461,63 @@ test('parts from an OMR draft are kept for comparison, out of players\' parts', 
   assert.deepEqual(song.draftParts.map((p) => [p.sha256, p.instrumentSlug, p.partNumber]), [['d1', 'alto-sax', 1]]);
   assert.deepEqual(song.masked, [], 'a draft masks nothing');
 });
+
+test('a published OMR draft replaces the band parts for players; the originals stay reachable', () => {
+  const state = {
+    songs: {
+      song: {
+        title: 'Song',
+        origin: 'omr',
+        published: { at: '2026-12-06T00:00:00Z', by: null },
+        outputs: [
+          { sha256: 'd1', name: 'song-alto-sax-part1-letter.pdf', kind: 'part', format: 'letter' },
+          { sha256: 'd2', name: 'song-score-letter.pdf', kind: 'score', format: 'letter' },
+        ],
+      },
+    },
+  };
+  assert.equal(lilypondEntries(state)['lilypond:song:song-score-letter.pdf'].sourceFolderLabel, LILYPOND_SOURCE);
+  const base = { status: 'synced', songTitle: 'Song', songTitleSlug: 'song', sourceFolderLabel: 'scores', originalFolder: 'Song' };
+  const manifest = {
+    files: {
+      p1: { ...base, driveFileId: 'p1', sha256: 'p1', assetType: 'pdf', originalName: 'Song-Alto Sax 1.pdf' },
+      ...lilypondEntries(state),
+    },
+  };
+  const cat = buildCatalog(manifest, ['scores', 'lilypond-omr', LILYPOND_SOURCE], [], [], [LILYPOND_SOURCE]);
+  const song = cat.tunes.find((t) => t.slug === 'song');
+  assert.deepEqual(song.parts.map((p) => p.sha256), ['d1'], 'players get the published part');
+  assert.deepEqual(song.draftParts, []);
+  assert.ok(song.masked.some((m) => m.sha256 === 'p1' && m.bucket === 'parts'), 'the band PDF stays as an older version');
+});
+
+test('sourceNote names the engraver version and where the master came from', async () => {
+  const { sourceNote } = await import('../src/lilypond/pipeline.js');
+  assert.equal(sourceNote('GNU LilyPond 2.24.3 (running Guile 3.0)', 'from MuseScore master'), 'LilyPond 2.24.3 · from MuseScore master');
+  assert.equal(sourceNote('', 'from band PDFs (OMR)'), 'LilyPond · from band PDFs (OMR)');
+  assert.equal(sourceNote('GNU LilyPond 2.24.3'), 'LilyPond 2.24.3');
+});
+
+test('stampCorners prints the source note before the date, and drops it on a crowded Lyre line', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const { stampCorners } = await import('../src/scores/stamp.js');
+  const { pdfPageText } = await import('../src/omr/pdf-text.js');
+  const dir = mkdtempSync(join(tmpdir(), 'stamp-'));
+  const blank = async (name, size) => {
+    const doc = await PDFDocument.create();
+    doc.addPage(size);
+    const path = join(dir, name);
+    writeFileSync(path, await doc.save());
+    return path;
+  };
+  const text = async (path) => (await pdfPageText(path))[0].items.map((i) => i.text).join(' | ');
+  const note = 'LilyPond 2.24.3 · from MuseScore master';
+  const letter = await blank('letter.pdf', [612, 792]);
+  await stampCorners(letter, { title: 'Song', header: 'Trumpet', date: 'Dec 6, 2026', note });
+  assert.match(await text(letter), /LilyPond 2\.24\.3 · from MuseScore master · Dec 6, 2026/);
+  const lyre = await blank('lyre.pdf', [504, 360]);
+  await stampCorners(lyre, { header: 'A Very Long Song Title Indeed, Written Out For The Lyre Card - Alto Sax 1 for Trumpet', date: 'Dec 6, 2026', note, datePosition: 'topRight' });
+  const lyreText = await text(lyre);
+  assert.match(lyreText, /Dec 6, 2026/);
+  assert.doesNotMatch(lyreText, /LilyPond/, 'the note gives way to a long Lyre header');
+});

@@ -16,7 +16,10 @@ export const SCORE_ORDER = [
  */
 export function selectPdfParts(tune) {
   const best = new Map();
-  for (const p of tune.parts ?? []) {
+  // The band's own part PDFs: current ones, and any a published build masks
+  // (a rebuild must read the band's PDFs, never the app's own output).
+  const bandParts = [...(tune.parts ?? []), ...(tune.masked ?? []).filter((m) => m.bucket === 'parts')];
+  for (const p of bandParts) {
     if (!p?.sha256 || p.shared || p.generated || !p.instrumentSlug) continue;
     const nums = p.partNumbers ?? (p.partNumber != null ? [p.partNumber] : []);
     const key = `${p.instrumentSlug}|${nums.join('-')}`;

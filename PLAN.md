@@ -274,9 +274,13 @@ or half that with the Batch API.
    notation; bars are checked against the time signature before use; cost is
    recorded per build. With hand-written answers in the same format, a part
    went from 10% to 100% agreement with its MuseScore master; the model's own
-   accuracy is still to be measured on real songs. Still to do: drums from PDFs,
-   splitting combined PDFs, the private scores repo and commit lineage, and
-   draft/publish.
+   accuracy is still to be measured on real songs. *v1.75.0:* drafts engrave
+   every part for side-by-side review against the band's PDFs. *v1.76.0:*
+   whole-song draft/publish: "Publish to players" makes a reviewed draft replace
+   the band's PDFs (which stay selectable as "band original"); generated PDFs
+   print the LilyPond version and master source beside the render date. Still
+   to do: drums from PDFs, splitting combined PDFs, and the private scores repo
+   and commit lineage.
    Original plan: pipeline steps (convert -> commit with trailers -> build
    letter/lyre), lineage recorded by commit SHA, draft/publish, published
    generated parts mask the manual PDFs they replace (by lineage rather than by

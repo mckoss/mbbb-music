@@ -5,6 +5,7 @@
 // State shape (data/lilypond/state.json):
 //   { songs: { [songSlug]: {
 //       title, builtAt, builtBy, masterSha256, origin?: 'mscz' | 'omr',
+//       published?: { at, by },   (an OMR draft an admin published)
 //       outputs: [{ sha256, name, kind, format?, part?, size?,
 //                   transposition?: { from, to, partNumber } }],
 //       report: { parts, checks, passed, warnings, versions } } } }
@@ -41,7 +42,9 @@ export function lilypondEntries(state) {
   for (const [slug, song] of Object.entries(state?.songs ?? {})) {
     for (const o of song.outputs ?? []) {
       if (!o?.sha256 || !o?.name) continue;
-      const label = song.origin === 'omr' ? LILYPOND_OMR_SOURCE : LILYPOND_SOURCE;
+      // A draft stays beside the band's PDFs until an admin publishes it; then
+      // it replaces them like any LilyPond build.
+      const label = song.origin === 'omr' && !song.published ? LILYPOND_OMR_SOURCE : LILYPOND_SOURCE;
       const id = `${label}:${slug}:${o.name}`;
       files[id] = {
         driveFileId: id,

@@ -60,13 +60,15 @@ function sanitize(text) {
  * @param {number} [opts.headerSize]    Left-header font size, pt (default 8 / lyre).
  * @param {number} [opts.titleSize]     Centered-title font size, pt (letter).
  * @param {string} [opts.date]          Render timestamp.
+ * @param {string} [opts.note]          Source note drawn before the date (e.g. the
+ *   LilyPond version and what the master came from); dropped on a crowded Lyre line.
  * @param {'topRight'|'bottomRight'} [opts.datePosition]  Where the date sits.
  * @param {{ width: number, height: number }} [opts.trim]  Finished-card size in
  *   points, pinned to the sheet's top-left. Omit when the music fills the sheet.
  */
 export async function stampCorners(
   pdfPath,
-  { header, title, headerSize = HEADER_SIZE, titleSize = 16, date, datePosition = 'bottomRight', trim } = {},
+  { header, title, headerSize = HEADER_SIZE, titleSize = 16, date, note, datePosition = 'bottomRight', trim } = {},
 ) {
   const doc = await PDFDocument.load(await readFile(pdfPath));
   const reg = await doc.embedFont(StandardFonts.Helvetica);
@@ -113,8 +115,17 @@ export async function stampCorners(
 
     if (date) {
       // Page number lives in the header (both styles), so the date stays clean.
-      const text = sanitize(date);
-      const w = reg.widthOfTextAtSize(text, META_SIZE);
+      // An optional source note ("LilyPond 2.24.3 · from MuseScore master")
+      // leads the date, unless it would run into a Lyre header on the same line.
+      let text = sanitize(note ? `${note} · ${date}` : date);
+      let w = reg.widthOfTextAtSize(text, META_SIZE);
+      if (note && datePosition === 'topRight' && header) {
+        const headerEnd = INSET + bold.widthOfTextAtSize(sanitize(header), headerSize) + 12;
+        if (cardRight - w - INSET < headerEnd) {
+          text = sanitize(date);
+          w = reg.widthOfTextAtSize(text, META_SIZE);
+        }
+      }
       const topBaseline = height - META_SIZE - TOP_PAD;
       const y = datePosition === 'topRight' ? topBaseline : cardBottom + BOTTOM_PAD;
       page.drawText(text, { x: cardRight - w - INSET, y, size: META_SIZE, font: reg, color: GREY });

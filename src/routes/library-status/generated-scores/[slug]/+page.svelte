@@ -36,6 +36,7 @@
       passed: boolean;
       outputs: { sha256: string; name: string; kind: string; format?: string; part?: string }[];
       ai: { cost: number } | null;
+      published: { at: string; by: string | null } | null;
     } | null;
     parts: VDoc[];
     scores: VDoc[];
@@ -145,7 +146,7 @@
       const out = await res.json();
       if (out.skipped?.length) buildError = 'This song has nothing to build from.';
       await refreshStatus();
-      if (body.action === 'revert') await invalidateAll();
+      if (body.action === 'revert' || body.action === 'publish') await invalidateAll();
     } catch (err) {
       buildError = err instanceof Error ? err.message : String(err);
     }
@@ -253,6 +254,16 @@
         {#if data.build.origin !== 'omr'} · {data.build.passed ? 'matches the MuseScore master' : 'some parts differ from the master'}{/if}
         {data.build.ai ? ` · AI correction $${data.build.ai.cost.toFixed(2)}` : ''}
       </p>
+      {#if data.build.origin === 'omr'}
+        <p class="count">
+          {#if data.build.published}
+            <strong>Published to players</strong> {fmtDate(data.build.published.at)}{data.build.published.by ? ` by ${data.build.published.by}` : ''}:
+            its parts replace the band's PDFs, which players can still pick as “band original”.
+          {:else}
+            <strong>Not published:</strong> players still see only the band's PDFs. Review the parts below, then publish.
+          {/if}
+        </p>
+      {/if}
     {:else}
       <p class="count">No LilyPond build for this song yet.</p>
     {/if}
@@ -273,6 +284,21 @@
             title={aiAvailable ? '' : 'Off: the server has no ANTHROPIC_API_KEY'}
             onclick={() => act({ action: 'build', slugs: [data.slug], ai: true })}>Build with AI</button
           >
+        {/if}
+        {#if data.build?.origin === 'omr'}
+          {#if data.build.published}
+            <button type="button" class="ly-btn" disabled={busy} onclick={() => act({ action: 'publish', slug: data.slug, published: false })}
+              >Unpublish (back to band PDFs)</button
+            >
+          {:else}
+            <button
+              type="button"
+              class="ly-btn primary"
+              disabled={busy}
+              title="Players get these parts in place of the band's PDFs (which stay selectable as band originals)"
+              onclick={() => act({ action: 'publish', slug: data.slug, published: true })}>Publish to players</button
+            >
+          {/if}
         {/if}
         {#if data.build}
           <button type="button" class="ly-btn ghost" disabled={busy} onclick={() => act({ action: 'revert', slug: data.slug })}>Remove LilyPond output</button>

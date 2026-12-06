@@ -142,7 +142,7 @@ test('activePdfs falls back to all instrument parts when none match the selected
   );
 });
 
-test('older versions (masked originals) are offered in pickers but not packets', async () => {
+test('older versions (masked band originals) are offered in pickers but not packets', async () => {
   const { partsForFormat, olderPartsFor, viewableDocs } = await import('../src/lib/resolve.js');
   const gen = { sha256: 'g1', instrumentSlug: 'trumpet', instrument: 'Trumpet', key: 'bflat', partNumber: 1, format: 'letter', originalName: 'song-trumpet-bflat-part1-letter.pdf', source: 'lilypond', generated: true };
   const tune = {
@@ -157,11 +157,12 @@ test('older versions (masked originals) are offered in pickers but not packets',
   const picker = partsForFormat(tune, 'trumpet', 'letter', { withOlder: true });
   assert.deepEqual(picker.map((p) => p.sha256), ['g1', 'm1'], 'pickers: current first, then older');
   assert.equal(olderPartsFor(tune, 'trumpet', 'letter')[0].superseded, true);
-  assert.match(partShortLabel(picker[1], picker), /older version$/);
-  assert.doesNotMatch(partShortLabel(picker[0], picker), /older version/);
-  assert.match(partOptionLabel(picker[1], picker), /older version$/);
+  assert.match(partShortLabel(picker[1], picker), /band original$/);
+  assert.doesNotMatch(partShortLabel(picker[0], picker), /band original|older version/);
+  assert.match(partOptionLabel(picker[1], picker), /band original$/);
+  assert.match(partOptionLabel({ ...picker[1], generated: true }, picker), /older version$/, 'a superseded app-built part');
   assert.deepEqual(activePdfs(tune, 'trumpet', 'letter').map((p) => p.sha), ['g1']);
   const docs = viewableDocs(tune, 'trumpet', 'letter');
   assert.deepEqual(docs.map((d) => d.sha), ['g1', 'm1', 'm2']);
-  assert.match(docs[2].label, /^Full score — older version/);
+  assert.match(docs[2].label, /^Full score — band original/);
 });

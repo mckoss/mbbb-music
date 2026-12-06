@@ -1,6 +1,6 @@
 import type { Tune, CatalogPart, CatalogAsset, Transposition } from './types';
 import type { PrintFormat } from './stores';
-import { partOptionLabel, partShortLabel, stripCopyOf } from './format.js';
+import { partOptionLabel, partShortLabel, stripCopyOf, olderTag } from './format.js';
 
 export interface ActivePdf {
   sha: string;
@@ -249,7 +249,7 @@ export function viewableDocs(
   }
   // Full scores a generated score replaced: still viewable, as older versions.
   for (const m of (tune.masked ?? []).filter((x) => x.bucket === 'scores' && x.sha256)) {
-    push(m.sha256, `Full score — older version${cleanDocName(m.originalName) ? ` (${cleanDocName(m.originalName)})` : ''}`, 'score', m);
+    push(m.sha256, `Full score — ${olderTag(m)}${cleanDocName(m.originalName) ? ` (${cleanDocName(m.originalName)})` : ''}`, 'score', m);
   }
 
   const notes = tune.notes ?? [];
