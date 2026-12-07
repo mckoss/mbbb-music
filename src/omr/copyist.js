@@ -105,6 +105,103 @@ function parseLine(text) {
   }
 }
 
+const decode = (s) => s.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** Lower-case words of a text, hyphens and punctuation as spaces: "Af-ter life" → ["af", "ter", "life"]. */
+const tokens = (s) => decode(s).toLowerCase().replace(/[^a-z0-9']+/g, ' ').split(' ').filter(Boolean);
+/** True when `needle` occurs as a contiguous run in `hay`. */
+const runIn = (hay, needle) => needle.length > 0 && hay.some((_, i) => needle.every((t, j) => hay[i + j] === t));
+const lyricsOf = (m) => [...m.matchAll(/<lyric\b[\s\S]*?<\/lyric>/g)].map((l) => decode(l[0].match(/<text>([^<]*)<\/text>/)?.[1] ?? ''));
+const marksOf = (m) => [...m.matchAll(/<(words|rehearsal)\b[^>]*>([^<]*)<\/\1>/g)].map((w) => tokens(w[2]));
+
+/**
+ * Sort copyist's text into lyrics and instructions. copyist reads every text
+ * between two lines of music twice: as lyrics of the line above, and as a
+ * direction on the line below. For a sung line the lyrics are right (the
+ * direction copies print as loose fragments over the next line); for an
+ * instruction ("tight 16th note swing", "To Voice", a rehearsal letter) the
+ * direction is right and the "lyrics" sit on the wrong line.
+ *
+ * So lyrics are grouped into blocks (a run of bars, at most one bar apart),
+ * and each block is compared with the directions and rehearsal marks from 2
+ * bars before it to 8 after: a block those marks cover almost entirely
+ * (≥ 75% of its words) is an instruction and its lyrics are dropped; otherwise
+ * it is sung, and any words-only direction that just repeats part of it is
+ * dropped instead.
+ *
+ * @param {string} xml  copyist's MusicXML (one part)
+ * @returns {{ xml: string, lyrics: number, dropped: number, duplicates: number }}
+ */
+export function cleanLyrics(xml) {
+  const found = [...xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)];
+  const measures = found.map((m) => m[0]);
+  const marks = measures.map(marksOf);
+  /** @type {{ m: number, l: number, t: string, letter: boolean }[]} */
+  const stream = [];
+  measures.forEach((m, i) =>
+    lyricsOf(m).forEach((text, l) => tokens(text).forEach((t) => stream.push({ m: i, l, t, letter: /^[A-Z]$/.test(text.trim()) }))),
+  );
+  const rehearsals = measures.map((m) => [...m.matchAll(/<rehearsal\b[^>]*>([^<]*)<\/rehearsal>/g)].map((r) => r[1].trim().toLowerCase()));
+  /** @type {(typeof stream)[]} */
+  const blocks = [];
+  for (const w of stream) {
+    const last = blocks.at(-1)?.at(-1);
+    // A rehearsal letter read as a lyric starts the instruction text printed
+    // beside it, even right after a sung line.
+    const mark = w.letter && rehearsals.slice(Math.max(0, w.m - 2), w.m + 9).flat().includes(w.t);
+    if (last && w.m - last.m <= 1 && !mark) blocks.at(-1)?.push(w);
+    else blocks.push([w]);
+  }
+  const drop = new Set();
+  /** Sung blocks: words and the bars after them where a loose copy may print. */
+  const sung = [];
+  for (const b of blocks) {
+    const from = b[0].m;
+    const to = b[b.length - 1].m;
+    const near = marks.slice(Math.max(0, from - 2), to + 9).flat();
+    // Words of the block a mark accounts for: a run of 2+ words of a mark, or
+    // a one-word mark ("A", "melody") whole.
+    const covered = new Set();
+    for (let k = 0; k < b.length; k++) {
+      for (const d of near) {
+        for (let s0 = 0; s0 < d.length; s0++) {
+          let n = 0;
+          while (k + n < b.length && s0 + n < d.length && b[k + n].t === d[s0 + n]) n++;
+          if (n >= 2 || (n === 1 && d.length === 1)) for (let j = 0; j < n; j++) covered.add(k + j);
+        }
+      }
+    }
+    if (covered.size / b.length >= 0.75) for (const w of b) drop.add(`${w.m}:${w.l}`);
+    else sung.push({ words: b.map((w) => w.t), from, to });
+  }
+  let dropped = 0;
+  let duplicates = 0;
+  const cleaned = measures.map((m, i) => {
+    let l = -1;
+    const kept = m.replace(/<lyric\b[\s\S]*?<\/lyric>/g, (x) => {
+      l += 1;
+      if (!drop.has(`${i}:${l}`)) return x;
+      dropped += 1;
+      return '';
+    });
+    const lines = sung.filter((b) => i >= b.from && i <= b.to + 8);
+    if (!lines.length) return kept;
+    return kept.replace(/<direction\b[\s\S]*?<\/direction>/g, (d) => {
+      // Only a direction that is nothing but words (no dynamic, tempo, mark …).
+      const ws = [...d.matchAll(/<words\b[^>]*>([^<]*)<\/words>/g)].map((w) => tokens(w[1]));
+      if (!ws.length || /<(?:dynamics|metronome|rehearsal|wedge|segno|coda|pedal|octave-shift|sound)\b/.test(d)) return d;
+      if (!ws.every((w) => lines.some((b) => runIn(b.words, w)))) return d;
+      duplicates += 1;
+      return '';
+    });
+  });
+  let out = xml;
+  for (let i = found.length - 1; i >= 0; i--) {
+    if (cleaned[i] !== measures[i]) out = out.slice(0, found[i].index) + cleaned[i] + out.slice(found[i].index + measures[i].length);
+  }
+  const lyrics = cleaned.reduce((n, m) => n + lyricsOf(m).length, 0);
+  return { xml: out, lyrics, dropped, duplicates };
+}
+
 /** Ordinal (1-based) of the first bar of every system after the first. */
 export function systemStarts(xml) {
   const measures = [...xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]);
@@ -132,9 +229,9 @@ export function systemStarts(xml) {
  * @returns {{ ok: true, xml: string, notes: string[] } | { ok: false, reason: string }}
  */
 export function checkStructure(xml, printed) {
-  // Band parts carry no words to sing; copyist takes some instructions printed
-  // under the staff ("tight", "16th note swing") for lyrics.
-  xml = xml.replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
+  // Keep the words players sing (a vocal section's lyrics), drop the
+  // instructions copyist took for lyrics and its loose copies of lyric lines.
+  xml = cleanLyrics(xml).xml;
   const starts = systemStarts(xml);
   if (!printed.length) return { ok: true, xml, notes: ['No printed measure numbers; bar structure not checked.'] };
   if (starts.length !== printed.length) {

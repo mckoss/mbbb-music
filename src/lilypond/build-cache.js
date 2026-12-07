@@ -17,8 +17,9 @@ export const RECIPES = {
   export: 1,
   /** Audiveris + bar repair of one part PDF. */
   omr: 1,
-  /** copyist (vendored snapshot) + structure check of one part PDF, or its Audiveris fallback. */
-  read: 1,
+  /** copyist (vendored snapshot) + structure check of one part PDF, or its Audiveris fallback.
+   *  2: keeps copyist's real lyrics (cleanLyrics). */
+  read: 2,
   /** AI correction of one OMR part. */
   ai: 2,
   /** LilyPond compile + header/date stamp of one PDF. */

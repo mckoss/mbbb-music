@@ -298,3 +298,21 @@ export function flatNames(ly) {
     return `${lhs}\\markup { \\concat { ${markup} } }`;
   });
 }
+
+/**
+ * Rule 6: lyrics. musicxml2ly gives every grace note a `\skip1` in the lyric
+ * list, but `\lyricsto` passes grace notes by unless `includeGraceNotes` is
+ * set, so every word after a grace note landed a note late. It also labels
+ * each verse "1.", which prints as a stray number before the first word,
+ * and a hyphen or extender just before a `\skip` would be drawn on through
+ * the instrumental bars to the next sung word.
+ *
+ * @param {string} ly
+ * @returns {string}
+ */
+export function lyricsFix(ly) {
+  return ly
+    .replace(/\\set\s+ignoreMelismata\s*=\s*##t/g, '\\set includeGraceNotes = ##t \\set ignoreMelismata = ##t')
+    .replace(/\\set\s+stanza\s*=\s*"[^"]*"\s*/g, '')
+    .replace(/\s+(?:--|__)(?=\s*\\skip)/g, '');
+}

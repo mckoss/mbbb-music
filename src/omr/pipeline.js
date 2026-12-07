@@ -236,7 +236,7 @@ export async function buildFromPdfs(opts) {
           await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes, changes: c.changes });
         }
       }
-      const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key });
+      const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key, keepLyrics: read.reader === 'copyist' });
       prepped.push(p);
       omr.push({ part: part.name, bars: p.measures.length, notes, reader: read.reader ?? 'audiveris', ...(read.flagged != null ? { flagged: read.flagged } : {}), ...(aiChanges ? { aiChanges } : {}) });
     } catch (err) {

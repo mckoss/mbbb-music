@@ -61,6 +61,14 @@ test('rebuilt bars keep attributes and directions, apply time changes', () => {
   assert.match(m, /<duration>48<\/duration>/);
 });
 
+test('rebuilt bars keep the sung words on the same notes', () => {
+  const n = (step, text) => `<note><pitch><step>${step}</step><octave>5</octave></pitch><duration>96</duration><voice>1</voice><type>half</type><lyric number="1"><syllabic>single</syllabic><text>${text}</text></lyric></note>`;
+  const original = `<measure number="5"><attributes><divisions>48</divisions></attributes>${n('C', 'hell')}${n('D', 'pay')}</measure>`;
+  // The AI corrected the second note's pitch; the words stay on notes 1 and 2.
+  const m = compactToMeasure(original, 'C5h E5h', { number: 5, fullBar: 192, tiedFrom: new Set() });
+  assert.deepEqual([...m.matchAll(/<step>(\w)<\/step>[\s\S]*?<text>(\w+)<\/text>/g)].map((x) => x[1] + x[2]), ['Chell', 'Epay']);
+});
+
 test('normalizeDivisions rescales durations to DIVISIONS per quarter', () => {
   const [m1, m2] = normalizeDivisions([
     '<measure><attributes><divisions>8</divisions></attributes><note><duration>8</duration></note></measure>',

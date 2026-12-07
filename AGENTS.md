@@ -170,7 +170,10 @@ container the proxy re-signs HTTPS, so a local build needs its CA
 `src/lilypond/` turns a song's MuseScore master into LilyPond-engraved output:
 MuseScore exports MusicXML (and a reference MIDI), `musicxml2ly --absolute
 --midi` converts it, the fixup rules in `fixups.js` correct it (drum staves,
-drum sounds by family, accidentals in part names, MuseScore layout breaks), and
+drum sounds by family, accidentals in part names, MuseScore layout breaks,
+lyrics: `lyricsFix` sets `includeGraceNotes` so words after a grace note land
+on the right note, and drops the "1." verse label and hyphens running into
+rests), and
 `generate.js` writes one LilyPond source per output: full score (Letter), each
 part in Letter and Lyre, and a MIDI score (repeats unfolded, one channel per
 instrument) that fluidsynth + lame render to `<song>-band.mp3`. musicxml2ly
@@ -248,7 +251,10 @@ against the printed bar numbers; a part copyist refuses (a scan, an unknown
 font) or that fails the check is read by Audiveris instead, as is every part
 when an admin picks **Audiveris only** for the song on its Generated page (kept
 in `state.json` as `reader: 'audiveris'` and reused by later builds). The report
-says which reader each part used. copyist is a vendored snapshot
+says which reader each part used. Sung lyrics in a copyist reading are kept
+(`cleanLyrics` in `copyist.js` sorts copyist's doubled text: an instruction it
+also read as lyrics loses the lyrics, a sung line loses its loose word copies)
+and carried through the AI pass; Audiveris lyrics are still stripped. copyist is a vendored snapshot
 (`vendor/copyist/SNAPSHOT.md`): check upstream for updates now and then, re-run
 the PLAN.md 1c trial, and bump `COPYIST_SNAPSHOT` when adopting one. `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the

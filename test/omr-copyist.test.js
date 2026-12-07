@@ -5,7 +5,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { checkStructure, readWithCopyist, systemStarts, CopyistRefused } from '../src/omr/copyist.js';
+import { checkStructure, cleanLyrics, readWithCopyist, systemStarts, CopyistRefused } from '../src/omr/copyist.js';
+import { lyricsFix } from '../src/lilypond/fixups.js';
 import { buildCache } from '../src/lilypond/build-cache.js';
 import { readerNote } from '../src/omr/pipeline.js';
 import { renderStamp, validTimeZone } from '../src/scores/stamp.js';
@@ -75,11 +76,63 @@ test('checkStructure rejects a reading whose bar structure is wrong', () => {
   assert.match(checkStructure(part('C D |E F G |A'), [3, 5]).reason, /more bar/);
 });
 
-test('checkStructure drops words copyist took for lyrics', () => {
-  const r = checkStructure(part('C D |E', '<lyric><text>tight</text></lyric>'), [3]);
+/** A part from bars of `{ lyrics: string[], words?: string, rehearsal?: string }`: one quarter note per lyric. */
+function texted(bars) {
+  const ms = bars.map((b, i) => {
+    const dir = (b.words ? `<direction><direction-type><words>${b.words}</words></direction-type></direction>` : '') +
+      (b.rehearsal ? `<direction><direction-type><rehearsal>${b.rehearsal}</rehearsal></direction-type></direction>` : '');
+    const notes = (b.lyrics ?? []).map((t) => `<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>${t}</text></lyric></note>`);
+    while (notes.length < 4) notes.push('<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>');
+    return `<measure number="${i + 1}">${i === 0 ? ATTR : ''}${dir}${notes.join('')}</measure>`;
+  });
+  return `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">${ms.join('')}</part></score-partwise>`;
+}
+const lyricTexts = (xml) => [...xml.matchAll(/<lyric\b[\s\S]*?<text>([^<]*)<\/text>/g)].map((m) => m[1]);
+const wordTexts = (xml) => [...xml.matchAll(/<words\b[^>]*>([^<]*)<\/words>/g)].map((m) => m[1]);
+
+test('cleanLyrics drops an instruction copyist also read as lyrics, keeping the direction', () => {
+  // "To Voice" printed between two lines: lyrics of bar 1, direction on bar 2.
+  const r = cleanLyrics(texted([{ lyrics: ['To', 'Voice'] }, { words: 'To Voice' }, {}]));
+  assert.deepEqual(lyricTexts(r.xml), []);
+  assert.deepEqual(wordTexts(r.xml), ['To Voice']);
+  assert.equal(r.dropped, 2);
+});
+
+test('cleanLyrics keeps a sung line and drops its loose copies over the next line', () => {
+  const r = cleanLyrics(texted([
+    { lyrics: ['In', 'the', 'af-', 'ter'] },
+    { lyrics: ['life', 'You', 'could', 'be'] },
+    { words: 'af- ter life' },
+    { words: 'could be' },
+    { words: 'tight 16th note' },
+  ]));
+  assert.deepEqual(lyricTexts(r.xml), ['In', 'the', 'af-', 'ter', 'life', 'You', 'could', 'be']);
+  assert.deepEqual(wordTexts(r.xml), ['tight 16th note'], 'a real instruction nearby stays');
+  assert.equal(r.duplicates, 2);
+});
+
+test('cleanLyrics splits off an instruction that follows a sung line at a rehearsal letter', () => {
+  const r = cleanLyrics(texted([
+    { lyrics: ['hell', 'to', 'pay'] },
+    { lyrics: ['B', 'To', 'Trumpet'] },
+    { rehearsal: 'B', words: 'To Trumpet' },
+  ]));
+  assert.deepEqual(lyricTexts(r.xml), ['hell', 'to', 'pay']);
+});
+
+test('checkStructure keeps sung lyrics through the bar repair', () => {
+  const r = checkStructure(part('C D |E', '<lyric><text>sing</text></lyric>'), [3]);
   assert.equal(r.ok, true);
-  assert.doesNotMatch(r.xml, /<lyric/);
+  assert.match(r.xml, /<text>sing<\/text>/);
   assert.match(r.xml, /<part-name>Voice<\/part-name>/, 'the part list survives the bar repair');
+});
+
+test('lyricsFix lines words up after grace notes and drops the verse number and stray hyphens', () => {
+  const ly = 'W = \\lyricmode {\\set ignoreMelismata = ##t\\skip1 pay --\\skip1 In the af -- ter }\n\\new Lyrics \\lyricsto "v" { \\set stanza = "1." \\W }';
+  const out = lyricsFix(ly);
+  assert.match(out, /\\set includeGraceNotes = ##t \\set ignoreMelismata = ##t/);
+  assert.doesNotMatch(out, /stanza/);
+  assert.match(out, /pay\\skip1 In the af -- ter/);
 });
 
 /** A stand-in copyist CLI: copies a canned MusicXML and prints the JSON line, or refuses. */

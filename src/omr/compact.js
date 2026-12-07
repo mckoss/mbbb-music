@@ -381,6 +381,13 @@ export function compactToMeasure(original, text, ctx) {
   for (const m of original.matchAll(/<(print|direction)\b[\s\S]*?<\/\1>|<print\b[^>]*\/>/g)) keep.push(m[0]);
 
   const notes = [];
+  // The notation carries no words: a sung bar's lyrics go back on its notes in
+  // order (the k-th sounding note, chords and tied-on notes skipped).
+  const lyrics = [...original.matchAll(/<note\b[\s\S]*?<\/note>/g)]
+    .map((n) => n[0])
+    .filter((n) => !/<rest\b/.test(n) && !/<chord\s*\/>/.test(n) && !/<tie type="stop"\s*\/>/.test(n))
+    .map((n) => [...n.matchAll(/<lyric\b[\s\S]*?<\/lyric>/g)].map((l) => l[0]).join(''));
+  let sounding = 0;
   const tiedIn = ctx.tiedFrom ?? new Set();
   const tiedOut = new Set();
   for (const it of bar.items) {
@@ -395,7 +402,12 @@ export function compactToMeasure(original, text, ctx) {
     } else {
       it.pitches.forEach((p, i) => {
         const key = `${p.step}${p.alter}${p.octave}`;
-        notes.push(noteXml(it, p, { chord: i > 0, tieStop: tiedIn.has(key), tupletMark: it.tupletMark ?? null }));
+        let xmlNote = noteXml(it, p, { chord: i > 0, tieStop: tiedIn.has(key), tupletMark: it.tupletMark ?? null });
+        if (i === 0 && !tiedIn.has(key)) {
+          const words = lyrics[sounding++];
+          if (words) xmlNote = xmlNote.replace(/<\/note>$/, `${words}</note>`);
+        }
+        notes.push(xmlNote);
         tiedIn.delete(key);
         if (it.tie) tiedOut.add(key);
       });
