@@ -27,7 +27,7 @@ import { promisify } from 'node:util';
 import { resolveMscore, runMscore } from '../scores/musescore.js';
 import { readParts, readTitle, readSwing, markCues, fixRests } from './musicxml.js';
 import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
-import { renderStamp, stampCorners } from '../scores/stamp.js';
+import { renderStamp, stampCorners, pageCount } from '../scores/stamp.js';
 import { hashFile, noCache, stepKey } from './build-cache.js';
 import { parseMidi, compareMidi } from './midi.js';
 
@@ -191,6 +191,56 @@ async function compile(tools, dir, base, source, ext = 'pdf', onStderr = (/** @t
   const out = join(dir, `${base}.${ext}`);
   if (!(await exists(out))) throw new Error(`LilyPond produced no ${ext} for ${base}`);
   return out;
+}
+
+/** Version of the fit search (`compileFit`): part of every engraving's cache key. */
+const FIT_RECIPE = 2;
+
+/**
+ * Engrave one PDF. A part with `sizes` is fitted like the MuseScore-built
+ * parts: engraved at the smallest staff size to find the fewest pages it
+ * needs, then at the largest size that still fits in those pages (a binary
+ * search up the ladder; page count grows with size), and engraved once more
+ * at that size spread evenly over exactly those pages, as `outDir/<base>.pdf`.
+ *
+ * @returns {Promise<{ path: string, stderr: string, pt?: number, pages?: number }>}
+ */
+async function compileFit(tools, workDir, outDir, j) {
+  if (!j.sizes?.length) {
+    let stderr = '';
+    const path = await compile(tools, outDir, j.base, j.source, 'pdf', (e) => (stderr = e));
+    return { path, stderr };
+  }
+  const dir = join(workDir, 'fit');
+  await mkdir(dir, { recursive: true });
+  /** @type {Map<number, { path: string, stderr: string, pages: number }>} */
+  const tried = new Map();
+  // The search packs pages full (LilyPond's own breaker balances pages and
+  // can take one more than the music needs); the final engraving spreads the
+  // music evenly over exactly that many pages.
+  const paper = (source, line) => source.replace('\\paper {\n', `\\paper {\n  ${line}\n`);
+  const at = async (i) => {
+    if (!tried.has(i)) {
+      let stderr = '';
+      const path = await compile(tools, dir, `${j.base}-${i}`, paper(j.sizes[i].source, 'page-breaking = #ly:minimal-breaking'), 'pdf', (e) => (stderr = e));
+      tried.set(i, { path, stderr, pages: await pageCount(path) });
+    }
+    return /** @type {{ path: string, stderr: string, pages: number }} */ (tried.get(i));
+  };
+  const budget = (await at(0)).pages;
+  let best = 0;
+  let lo = 1;
+  let hi = j.sizes.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if ((await at(mid)).pages <= budget) {
+      best = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  let stderr = '';
+  const path = await compile(tools, outDir, j.base, paper(j.sizes[best].source, `page-count = ${budget}`), 'pdf', (e) => (stderr = e));
+  return { path, stderr, pt: j.sizes[best].pt, pages: await pageCount(path) };
 }
 
 /**
@@ -417,6 +467,8 @@ export async function renderMusicXml(opts) {
       formats.map((f) => ({
         base: `${songSlug}-${p.slug}-${f}`,
         source: partLy(src, p, title, f),
+        // The fit search's sources, one per staff size, smallest first.
+        sizes: LY_FORMATS[f].ladder.map((pt) => ({ pt, source: partLy(src, p, title, f, pt) })),
         kind: 'part',
         format: f,
         part: p.name,
@@ -429,7 +481,7 @@ export async function renderMusicXml(opts) {
   ];
   // A PDF is made again only when its LilyPond source (or the stamp it gets,
   // minus the date) changed; a reused one keeps the date it was rendered.
-  const keyed = jobs.map((j) => ({ ...j, key: stepKey('engrave', lilypondVersion, j.source, { title, part: j.part, format: j.format, note: j.note }) }));
+  const keyed = jobs.map((j) => ({ ...j, key: stepKey('engrave', lilypondVersion, j.sizes ? j.sizes.map((z) => z.source).join('\n%% next size\n') : j.source, { title, part: j.part, format: j.format, note: j.note, fit: FIT_RECIPE }) }));
   const hits = await Promise.all(keyed.map((j) => lookup(j.key)));
   const toMake = keyed.filter((_, i) => !hits[i]);
   const reusedPdfs = jobs.length - toMake.length;
@@ -458,7 +510,10 @@ export async function renderMusicXml(opts) {
   await pool(toMake, 3, async (j) => {
     try {
       let stderr = '';
-      const path = await compile(tools, outDir, j.base, j.source, 'pdf', (e) => (stderr = e));
+      const fit = await compileFit(tools, workDir, outDir, j);
+      const path = fit.path;
+      stderr = fit.stderr;
+      if (fit.pt) log(`${j.part} (${j.format}): ${fit.pages} page${fit.pages === 1 ? '' : 's'} at staff size ${fit.pt} pt`);
       await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note: j.note });
       if (checked(j)) {
         const issues = barProblems(stderr, j.part ?? 'Full score');

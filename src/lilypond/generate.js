@@ -9,6 +9,7 @@ import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumF
 import { slugify } from '../sync/slugify.js';
 import { isTromboneSource, hornName, hornVoice, isAltoSaxSource, trumpetName, trumpetVoice } from './derive.js';
 import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
+import { FORMATS } from '../scores/formats.js';
 
 export const LILYPOND_VERSION = '2.24.3';
 
@@ -55,6 +56,20 @@ export function setMidiSound(staffText, partName) {
   return t.replace(/^(\\new\s+Staff\b(?:\s*=\s*"[^"]*")?(?:\s*\\with\s*\{[^}]*\})?\s*<<)/, `$1\n            ${set}`);
 }
 
+/**
+ * Staff sizes (LilyPond points: the staff's height) for a part's fit search:
+ * the same ladder of staff spaces as the MuseScore-built parts
+ * (`src/scores/formats.js`), smallest first. A part is engraved at the
+ * smallest to find the fewest pages it needs, then at the largest size that
+ * still fits those pages, so short parts get big notes.
+ *
+ * @param {{ fit?: { ladder: number[] } }} fmt
+ * @returns {number[]}
+ */
+function ptLadder(fmt) {
+  return (fmt.fit?.ladder ?? []).map((mm) => Math.round(((mm * 4 * 72) / 25.4) * 10) / 10);
+}
+
 /** Print formats, mirroring the app's PrintFormat taxonomy (letter, lyre). */
 export const LY_FORMATS = {
   // Music stand: US Letter, ~1.75 mm staff space (the engraving standard). The
@@ -72,6 +87,7 @@ export const LY_FORMATS = {
       'ragged-last-bottom = ##t',
     ],
     compactTitle: false,
+    ladder: ptLadder(FORMATS.letter),
   },
   // Lyre card: 7×5.5 in, pinned to the top-left of a portrait Letter sheet
   // (same physical layout as the MuseScore-built lyre parts) at ~1.35 mm staff
@@ -88,6 +104,7 @@ export const LY_FORMATS = {
       'ragged-last-bottom = ##t',
     ],
     compactTitle: true,
+    ladder: ptLadder(FORMATS.lyre),
   },
 };
 
@@ -321,12 +338,13 @@ export function spacingFor(music) {
  * @param {PartPlan} part
  * @param {string} title
  * @param {keyof typeof LY_FORMATS} format
+ * @param {number} [staffSize]  staff height in points (a rung of the format's `ladder`)
  */
-export function partLy(src, part, title, format) {
+export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].staffSize) {
   const fmt = LY_FORMATS[format];
   const music = musicFor(src, part.staff);
   return [
-    preamble(fmt.staffSize),
+    preamble(staffSize),
     headerBlock(title, fmt.compactTitle ? {} : src.header, { instrument: part.name }),
     `\\paper {\n  ${[...fmt.paper, ...NO_TITLES].join('\n  ')}\n}`,
     music,
