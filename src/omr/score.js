@@ -57,6 +57,17 @@ function measureDuration(m) {
   return total;
 }
 
+/** Time the first voice takes in a bar: its notes and `<forward>` spacers up to the first `<backup>`. */
+function firstVoiceTime(m) {
+  let total = 0;
+  for (const e of m.matchAll(/<(note|forward|backup)\b[\s\S]*?<\/\1>/g)) {
+    if (e[1] === 'backup') break;
+    if (e[1] === 'note' && (/<chord\s*\/>/.test(e[0]) || /<grace\b/.test(e[0]))) continue;
+    total += Number(e[0].match(/<duration>\s*(\d+)\s*<\/duration>/)?.[1] ?? 0);
+  }
+  return total;
+}
+
 const isRestOnly = (m) => !/<pitch>|<unpitched>/.test(m);
 
 function restMeasure(number, duration) {
@@ -92,6 +103,10 @@ export function repairMeasures(xml, printed) {
   measures = measures.map((m, i) => {
     if (measureDuration(m) > 0 || !isRestOnly(m)) return m;
     notes.push(`Measure ${i + 1} was empty; filled with a rest.`);
+    // copyist writes a bar it read nothing in (a multi-bar rest whose count it
+    // missed) as one <forward> spacer: the rest replaces it, or the bar holds
+    // two bars of time and every later bar engraves one bar late.
+    m = m.replace(/<forward>[\s\S]*?<\/forward>/g, '');
     return m.replace(/<\/measure>$/, `<note><rest measure="yes"/><duration>${fullBar[i]}</duration><voice>1</voice></note></measure>`);
   });
 
@@ -136,6 +151,14 @@ export function repairMeasures(xml, printed) {
       measures.splice(i + 1, 0, ...extra);
     }
   }
+
+  // 3. Flag a bar holding more time than its time signature allows (the
+  // first voice's notes and spacers): it engraves as two bars and shifts every
+  // bar after it.
+  measures.forEach((m, i) => {
+    const full = fullBar[Math.min(i, fullBar.length - 1)];
+    if (firstVoiceTime(m) > full) notes.push(`Measure ${i + 1} holds more than one bar of time; later bar numbers may be off.`);
+  });
 
   // Renumber sequentially.
   measures = measures.map((m, i) => m.replace(/<measure\b[^>]*>/, (tag) => tag.replace(/\snumber="[^"]*"/, '').replace('<measure', `<measure number="${i + 1}"`)));

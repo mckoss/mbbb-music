@@ -44,6 +44,21 @@ test('repairMeasures reports lines OMR missed or overfilled', () => {
   assert.ok(repairMeasures(OMR, []).notes.some((n) => /No printed measure numbers/.test(n)));
 });
 
+test('repairMeasures replaces the spacer of a bar read as empty, so it stays one bar long', () => {
+  // copyist writes a multi-bar rest whose count it missed as a lone <forward>.
+  const xml = OMR.replace('<measure number="3"><print new-system="yes"/></measure>', '<measure number="3"><print new-system="yes"/><forward><duration>4</duration><voice>1</voice></forward></measure>');
+  const { xml: out, notes } = repairMeasures(xml, [5]);
+  const ms = measuresOf(out);
+  assert.doesNotMatch(ms[4], /<forward>/);
+  assert.match(ms[4], /<rest measure="yes"\/><duration>4<\/duration>/);
+  assert.ok(!notes.some((n) => /more than one bar/.test(n)));
+});
+
+test('repairMeasures flags a bar holding more than a bar of time', () => {
+  const xml = OMR.replace('<measure number="4">', '<measure number="4"><forward><duration>4</duration><voice>1</voice></forward>');
+  assert.ok(repairMeasures(xml, [5]).notes.some((n) => /Measure 6 holds more than one bar of time/.test(n)));
+});
+
 test('transposeFor knows the band instruments', () => {
   assert.deepEqual(transposeFor('trumpet', 'bflat', 'G'), { diatonic: -1, chromatic: -2 });
   assert.deepEqual(transposeFor('alto-sax', 'eflat', 'G'), { diatonic: -5, chromatic: -9 });
