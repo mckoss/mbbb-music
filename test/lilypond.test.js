@@ -10,6 +10,7 @@ import { keyNone, layoutBreaks, drumify, drumStaff, nameMarkup, setInstrumentNam
 import { readParts, readTitle, fixRests } from '../src/lilypond/musicxml.js';
 import { planSong, partSlug, fullScoreLy, partLy, midiLy, scoreStaffSize, spacingFor } from '../src/lilypond/generate.js';
 import { parseMidi, compareMidi } from '../src/lilypond/midi.js';
+import { barProblems } from '../src/lilypond/pipeline.js';
 import { lilypondEntries, outputType, LILYPOND_SOURCE } from '../src/lilypond/catalog-entries.js';
 import { buildCatalog } from '../src/sync/catalog.js';
 import { majorVersion } from '../src/scores/musescore.js';
@@ -592,4 +593,12 @@ test('spacingFor takes eighths as the spacing base only for music with 16ths or 
   assert.match(spacingFor("{ c'8 d'16 e'16 r4 }"), /common-shortest-duration = #\(ly:make-moment 1\/8\)/);
   assert.match(spacingFor("{ r16 e''32 }"), /common-shortest-duration/);
   assert.equal(spacingFor("{ c'4 d'8 r8 \\tuplet 3/2 { e'8 f' g' } \\time 3/16 c'2 }"), '');
+});
+
+test('barProblems reports the first bar-number drift, wrong-length bars and dropped marks', () => {
+  const drift = "x.ly:68:17: warning: Bar number is 31; expected 30\n  c'16 ] r4 |\nx.ly:78:5: warning: Bar number is 41; expected 40\n";
+  assert.deepEqual(barProblems(drift, 'Trumpet 2'), ['Trumpet 2: bar count off — LilyPond engraved bar 31 where bar 30 was expected, so a bar before it holds the wrong length (2 checks off).']);
+  assert.match(barProblems('x.ly:9:3: warning: barcheck failed at: 1/2\n', 'Full score')[0], /Full score: 1 bar of the wrong length/);
+  assert.match(barProblems("x.ly:101:5: warning: discarding event: `ad-hoc-mark-event'\n", 'Trombone')[0], /1 rehearsal mark dropped/);
+  assert.deepEqual(barProblems('Processing `x.ly\'\nSuccess: compilation successfully completed\n', 'Trombone'), []);
 });

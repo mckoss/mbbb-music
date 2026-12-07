@@ -276,7 +276,10 @@ replace the band's PDFs like any LilyPond build (originals stay in pickers as
 "original PDF"). **Unpublish** reverts it to a draft; a rebuild always lands as
 an unpublished draft, and rebuilds read the band's PDFs (masked ones included),
 never the app's own output. OMR misreads (a wrong bar length, a missed line) are
-listed in the report.
+listed in the report, and so is every bar-count problem LilyPond itself reports
+while engraving (its `\barNumberCheck` every 10 bars, bar checks, dropped
+rehearsal marks; `barProblems` in `src/lilypond/pipeline.js`, kept with each
+cached PDF so a reused PDF still reports them).
 
 **AI correction pass** (`src/omr/correct.js`, admin-only "Build with AI", shown
 only when the server has `ANTHROPIC_API_KEY` — a Railway service variable; the
