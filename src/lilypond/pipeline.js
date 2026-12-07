@@ -174,11 +174,12 @@ async function pool(items, n, fn) {
  * Compile one LilyPond source; resolves to the produced file path (PDF, or MIDI
  * for a \midi-only score) or throws with LilyPond's error lines.
  */
-async function compile(tools, dir, base, source, ext = 'pdf') {
+async function compile(tools, dir, base, source, ext = 'pdf', onStderr = (/** @type {string} */ _s) => {}) {
   const lyPath = join(dir, `${base}.ly`);
   await writeFile(lyPath, source);
   try {
-    await run(tools.lilypond, ['-dno-point-and-click', '-o', base, `${base}.ly`], { cwd: dir });
+    const r = await run(tools.lilypond, ['-dno-point-and-click', '-o', base, `${base}.ly`], { cwd: dir });
+    onStderr(String(r.stderr ?? ''));
   } catch (err) {
     const lines = String(err.stderr || err.message)
       .split('\n')
@@ -189,6 +190,31 @@ async function compile(tools, dir, base, source, ext = 'pdf') {
   }
   const out = join(dir, `${base}.${ext}`);
   if (!(await exists(out))) throw new Error(`LilyPond produced no ${ext} for ${base}`);
+  return out;
+}
+
+/**
+ * Bar-count problems LilyPond reported while engraving one PDF. musicxml2ly
+ * puts a `\\barNumberCheck` every 10 bars and a bar check at every barline, so
+ * a bar holding too much or too little time (and every bar after it then
+ * engraving one bar off) shows here, as does a rehearsal mark LilyPond had to
+ * drop. The first drift is the one to fix; later checks repeat it.
+ *
+ * @param {string} stderr  LilyPond's log for one file
+ * @param {string} what    the part (or "Full score") it engraved
+ * @returns {string[]}
+ */
+export function barProblems(stderr, what) {
+  const out = [];
+  const drift = [...stderr.matchAll(/warning: Bar number is (\d+); expected (\d+)/g)];
+  if (drift.length) {
+    const [, got, want] = drift[0];
+    out.push(`${what}: bar count off — LilyPond engraved bar ${got} where bar ${want} was expected, so a bar before it holds the wrong length${drift.length > 1 ? ` (${drift.length} checks off)` : ''}.`);
+  }
+  const failed = (stderr.match(/warning: barcheck failed/g) ?? []).length;
+  if (failed && !drift.length) out.push(`${what}: ${failed} bar${failed === 1 ? '' : 's'} of the wrong length (LilyPond bar check).`);
+  const marks = (stderr.match(/discarding event: `ad-hoc-mark-event'/g) ?? []).length;
+  if (marks) out.push(`${what}: ${marks} rehearsal mark${marks === 1 ? '' : 's'} dropped (two marks on one bar).`);
   return out;
 }
 
@@ -418,17 +444,39 @@ export async function renderMusicXml(opts) {
     ...(wasReused ? { reused: true } : {}),
   });
   keyed.forEach((j, i) => hits[i] && outputs.push(entry(j, hits[i].path, true)));
+  // Bar checks: from the Letter PDFs and the score (a Lyre card has the same
+  // music). A reused PDF brings back the checks of the run that engraved it.
+  const checked = (j) => j.format !== 'lyre';
+  const checkKey = (j) => stepKey('engrave-check', j.key);
+  const barIssues = [];
+  for (const [i, j] of keyed.entries()) {
+    if (!hits[i] || !checked(j)) continue;
+    const h = await lookup(checkKey(j));
+    if (h) barIssues.push(...JSON.parse(await readFile(h.path, 'utf8')));
+  }
   if (reusedPdfs) reused.push(`Engraving: ${reusedPdfs} of ${jobs.length} PDFs reused — their LilyPond source has not changed.`);
   await pool(toMake, 3, async (j) => {
     try {
-      const path = await compile(tools, outDir, j.base, j.source);
+      let stderr = '';
+      const path = await compile(tools, outDir, j.base, j.source, 'pdf', (e) => (stderr = e));
       await stampOutput(path, { title, part: j.part, format: j.format, date: renderDate, note: j.note });
+      if (checked(j)) {
+        const issues = barProblems(stderr, j.part ?? 'Full score');
+        barIssues.push(...issues);
+        const checkPath = join(workDir, `${j.base}.checks.json`);
+        await writeFile(checkPath, JSON.stringify(issues));
+        await cache.put(checkKey(j), checkPath);
+      }
       await cache.put(j.key, path);
       outputs.push(entry(j, path, false));
     } catch (err) {
       warnings.push(String(err.message || err));
     }
   });
+  if (barIssues.length) {
+    log(`Bar check: ${barIssues.length} problem${barIssues.length === 1 ? '' : 's'}`);
+    warnings.push(...barIssues);
+  }
   if (!outputs.some((o) => o.kind === 'score')) throw new Error(warnings.find((w) => /score-letter/.test(w)) || 'Full score failed');
 
   // The LilyPond master: the full-score source carries all the music.
