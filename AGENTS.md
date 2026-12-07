@@ -241,6 +241,9 @@ pickup. `markSections` then marks each song's start in the converted music
 out of every short bar (a pickup, a bar a repeat sign splits), finding it by
 counting time back from the voice's next bar mark. `sectionDefs` defines
 `\mbbbSong` per output: Letter runs the songs on with each title on a new line,
+and a Letter part never turns the page inside a song (page breaks are forbidden
+except where a song starts, so a song that does not fit moves whole to the next
+page; the full score may break anywhere),
 a Lyre card starts a new page for every song (the header repeats on each page),
 and bars count from 1 in each song. A part written on several staves
 (`splitPianoStaves`, `extraStaves` in `musicxml.js`) becomes one part per staff:

@@ -74,6 +74,11 @@ test('markSections does nothing for a single song', () => {
 test('sectionDefs: a new line on Letter, a new page on a Lyre card, nothing in the MIDI', () => {
   assert.match(sectionDefs('letter'), /\\break/);
   assert.doesNotMatch(sectionDefs('letter'), /\\pageBreak/);
+  // A Letter part breaks pages only between songs; the full score may break anywhere.
+  assert.match(sectionDefs('letter'), /page-break-permission = ##f/);
+  assert.match(sectionDefs('letter'), /page-break-permission = #'allow/);
+  assert.doesNotMatch(sectionDefs('score'), /page-break-permission/);
+  assert.match(sectionDefs('score'), /\\break/);
   assert.match(sectionDefs('lyre'), /\\pageBreak/);
   assert.doesNotMatch(sectionDefs('midi'), /break|sectionLabel/);
 });
