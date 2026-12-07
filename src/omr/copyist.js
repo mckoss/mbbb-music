@@ -27,7 +27,7 @@ const execFileP = promisify(execFile);
 export const COPYIST_DEFAULT_BIN = '/usr/local/bin/copyist-read';
 
 /** The vendored copyist revision (vendor/copyist/SNAPSHOT.md); part of the reading's cache key. */
-export const COPYIST_SNAPSHOT = '6ba6e58';
+export const COPYIST_SNAPSHOT = '6ba6e58+mbbb1';
 
 export function copyistBin(env = process.env) {
   return env.COPYIST_BIN || COPYIST_DEFAULT_BIN;

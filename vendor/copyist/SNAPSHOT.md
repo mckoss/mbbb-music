@@ -16,9 +16,31 @@ root `Dockerfile` builds that wrapper into the image as `/usr/local/bin/copyist-
 | Commit date | 2026-12-05 14:23:28 -0800 |
 | Snapshot taken | 2026-12-06 |
 
+## Local patches (snapshot id `6ba6e58+mbbb1`)
+
+Upstream's files below are byte-identical **except** for these fixes, applied on top and kept
+as diffs in `patches/` so they can be re-applied after a refresh (`patch -p1 -d vendor/copyist
+< vendor/copyist/patches/<file>`), moved to our fork, and offered upstream:
+
+- `01-multirest-and-text-gap.diff` (`crates/fm-vector/src/{read,lyrics,marks,cues,dashes,shown}.rs`):
+  1. A multi-bar rest whose thick bar is *stroked* as a level line (not filled) was missed, so
+     the bar came out as one empty `<forward>`; `multi_rests` now takes stroked bars too. The
+     extra bars of a multi-bar rest carry only a whole rest (and the ending, if any): the words
+     over it stay on its first bar, and a rehearsal mark written after the rest (at the barline
+     it ends at) moves to its last bar (`after_rest`).
+  2. Text between two systems was read twice — as lyrics of the system above and as words
+     over the system below. `lyrics::nearer_above` now gives the gap's upper half to the
+     lyrics above (never boxed text) and its lower half to the words below.
+  With tests (`cargo test -p fm-vector`: 356 passed, run in a full upstream clone because
+  `examples/` is not vendored).
+
+When the patches change, bump the `+mbbbN` suffix here, in `COPYIST_SNAPSHOT`
+(`src/omr/copyist.js`, so rebuilds read every part again) and in `SNAPSHOT`
+(`native/copyist-read/src/main.rs`).
+
 ## What is here
 
-Byte-identical copies of upstream's files:
+Copies of upstream's files (byte-identical but for the local patches above):
 
 - `Cargo.toml` (the workspace manifest — **unchanged**: all four workspace members are
   vendored, so no trim was needed), `Cargo.lock`, `README.md`, `LICENSE.md`, `LICENSE-MIT`,

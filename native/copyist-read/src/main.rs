@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::process::exit;
 
 /// The vendored upstream commit (vendor/copyist/SNAPSHOT.md), short form.
-const SNAPSHOT: &str = "6ba6e58";
+const SNAPSHOT: &str = "6ba6e58+mbbb1";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
