@@ -177,7 +177,11 @@ rests), and
 `generate.js` writes one LilyPond source per output: full score (Letter), each
 part in Letter and Lyre (Letter parts and the score of music with 16ths
 are spaced on an eighth-note base, `spacingFor`, so plain bars don't spread
-three to a line), and a MIDI score (repeats unfolded, one channel per
+three to a line; each part is fitted like the MuseScore-built ones —
+engraved at the smallest size of its format's `fit.ladder` from
+`src/scores/formats.js` to find the fewest pages, then at the largest size
+that still fits them, spread over exactly those pages: `compileFit` in
+`pipeline.js`; bump `FIT_RECIPE` when it changes), and a MIDI score (repeats unfolded, one channel per
 instrument) that fluidsynth + lame render to `<song>-band.mp3`. musicxml2ly
 drops the MusicXML's MIDI program, so `setMidiSound` (`MIDI_SOUND` in
 `generate.js`) gives every pitched staff its General MIDI instrument and stereo
