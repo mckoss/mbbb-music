@@ -627,6 +627,7 @@ mod tests {
             ceiling: 0.0,
             floor: 0.0,
             sung: &none,
+            sung_above: 0.0,
         };
         let phrases = [
             word("cresc.", 4.0, 8.0, 107.0),

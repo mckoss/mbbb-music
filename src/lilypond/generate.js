@@ -349,8 +349,10 @@ export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].
     `\\paper {\n  ${[...fmt.paper, ...NO_TITLES].join('\n  ')}\n}`,
     music,
     // Multi-bar rests always as the modern thick bar with a number (LilyPond
-    // otherwise draws old "church rest" blocks for up to 10 bars).
-    `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0${format === 'letter' ? spacingFor(music) : ''}\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n  }\n}`,
+    // otherwise draws old "church rest" blocks for up to 10 bars); text over
+    // one starts at its left edge, beside its rehearsal mark, as engravers set it
+    // (centred, a long text over a short rest spills over the rest before it).
+    `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0${format === 'letter' ? spacingFor(music) : ''}\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n  }\n}`,
   ].join('\n\n');
 }
 

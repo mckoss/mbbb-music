@@ -24,12 +24,20 @@ fn middle(w: &Word) -> Option<f64> {
 /// or more; a word alone under the staff is a mark). None when the staff has one verse: small
 /// notes another verse sings stand only where there is another verse (a lone verse's syllable
 /// under a small note is an appoggiatura's, sung on the beat and taking the next note's time).
-fn syllables(pg: &Page, staff: &Staff, below: Option<&Staff>, x0: f64, x1: f64) -> Vec<f64> {
+fn syllables(
+    pg: &Page,
+    staff: &Staff,
+    below: Option<&Staff>,
+    floor: f64,
+    x0: f64,
+    x1: f64,
+) -> Vec<f64> {
     let sp = staff.sp();
-    let lines: Vec<Vec<Word>> = lyrics::verse_lines(lyrics::band(pg, staff, below, x0, x1), sp)
-        .into_iter()
-        .filter(|line| line.len() >= 4)
-        .collect();
+    let lines: Vec<Vec<Word>> =
+        lyrics::verse_lines(lyrics::band(pg, staff, below, floor, x0, x1), sp)
+            .into_iter()
+            .filter(|line| line.len() >= 4)
+            .collect();
     if lines.len() < 2 {
         return Vec::new();
     }
@@ -46,6 +54,7 @@ pub fn mark_sung(
     pg: &Page,
     staves: &[Staff],
     sung: &BTreeSet<usize>,
+    floor: f64,
     bars: &mut Bars,
     left: f64,
     right: f64,
@@ -56,7 +65,7 @@ pub fn mark_sung(
         if !bars.iter().any(|b| b[i].iter().any(|e| e.grace.is_some())) {
             continue;
         }
-        let syls = syllables(pg, staff, staves.get(i + 1), left, right);
+        let syls = syllables(pg, staff, staves.get(i + 1), floor, left, right);
         let mid = |e: &crate::staff::Ev| (e.left() + e.right()) / 2.0;
         let full: Vec<f64> = bars
             .iter()
@@ -147,7 +156,7 @@ mod tests {
             note(40.0, false),
         ];
         let mut bars: Bars = vec![vec![evs]];
-        mark_sung(&pg, &[staff], &[0].into(), &mut bars, 0.0, 60.0);
+        mark_sung(&pg, &[staff], &[0].into(), 0.0, &mut bars, 0.0, 60.0);
         bars[0][0].iter().map(|e| e.sung_small).collect()
     }
 

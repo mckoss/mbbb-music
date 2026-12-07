@@ -261,7 +261,10 @@ says which reader each part used. Sung lyrics in a copyist reading are kept
 (`cleanLyrics` in `copyist.js` sorts copyist's doubled text: an instruction it
 also read as lyrics loses the lyrics, a sung line loses its loose word copies)
 and carried through the AI pass; Audiveris lyrics are still stripped. copyist is a vendored snapshot
-(`vendor/copyist/SNAPSHOT.md`): check upstream for updates now and then, re-run
+(`vendor/copyist/SNAPSHOT.md`) with our own fixes on top, kept as diffs in
+`vendor/copyist/patches/` for re-applying after a refresh and for offering
+upstream (snapshot id `6ba6e58+mbbbN`; bump the suffix in `SNAPSHOT.md`,
+`COPYIST_SNAPSHOT` and `native/copyist-read/src/main.rs` when they change): check upstream for updates now and then, re-run
 the PLAN.md 1c trial, and bump `COPYIST_SNAPSHOT` when adopting one. `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the
 PDF text layer), adds the transposition and MIDI sound OMR can't know, and

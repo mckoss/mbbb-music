@@ -2,6 +2,7 @@
 //! matched in order to the sung notes by where they stand, the hyphens and extender lines drawn
 //! after a syllable saying whether its word goes on or it is held.
 
+use crate::marks::boxed;
 use crate::page::{Page, Staff};
 use crate::words::{words_of, Word};
 
@@ -60,19 +61,42 @@ fn is_dynamic(t: &str) -> bool {
     )
 }
 
+/// Whether a word in the gap between a system's last staff (its bottom line at `bottom`) and the
+/// next system on the page (its top line at `top`) is the upper staff's: its letters' middle in
+/// the upper half of the gap. One nearer the system below is that system's, words over its staff
+/// ("To Voice"), not the lyrics of a voice above; and words nearer the staff above are its lyrics,
+/// not marks over the system below. (A boxed rehearsal mark is the lower system's wherever it
+/// stands: it is never sung.)
+pub fn nearer_above(w: &Word, bottom: f64, top: f64) -> bool {
+    w.base - 0.35 * w.size < (bottom + top) / 2.0
+}
+
 /// The words in the band under a voice's staff, between x0 and x1, with a hyphen (`-`) or an
-/// extender (`_`) added where a line is drawn after one.
-pub fn band(pg: &Page, staff: &Staff, below: Option<&Staff>, x0: f64, x1: f64) -> Vec<Word> {
+/// extender (`_`) added where a line is drawn after one. Under a system's last staff the band
+/// reaches halfway to the next system (`next_top`, its top line; 0 when none follows on the page).
+pub fn band(
+    pg: &Page,
+    staff: &Staff,
+    below: Option<&Staff>,
+    next_top: f64,
+    x0: f64,
+    x1: f64,
+) -> Vec<Word> {
     let sp = staff.sp();
     let lo = staff.bottom() + 0.6 * sp;
     let hi = below
         .map(|b| b.top() - 0.3 * sp)
         .unwrap_or(staff.bottom() + 12.0 * sp);
+    let gap = (below.is_none() && next_top > staff.bottom()).then_some(next_top);
     let mut words: Vec<Word> = words_of(pg)
         .into_iter()
         .filter(|w| {
             let cx = (w.x0 + w.x1) / 2.0;
-            x0 - sp <= cx && cx <= x1 + sp && lo <= w.base && w.base <= hi
+            x0 - sp <= cx
+                && cx <= x1 + sp
+                && lo <= w.base
+                && w.base <= hi
+                && gap.is_none_or(|t| nearer_above(w, staff.bottom(), t) && !boxed(pg, w))
         })
         .collect();
     // hyphens and extenders: a hyphen stands about a quarter of the letters' size above the
@@ -353,6 +377,50 @@ pub fn clean(t: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A word's letters on a baseline, two points high.
+    fn word(text: &str, x: f64, base: f64, run: usize) -> Vec<crate::page::Letter> {
+        text.chars()
+            .enumerate()
+            .map(|(k, ch)| crate::page::Letter {
+                ch,
+                x0: x + k as f64,
+                x1: x + k as f64 + 1.0,
+                base,
+                size: 2.0,
+                run,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_band_under_a_system_stops_halfway_to_the_next() {
+        // a voice's staff (100 to 104) and the next system's top line at 116: the lyric line
+        // nearer this staff is its, the words over the next system ("To Voice") are not
+        let staff = Staff {
+            lines: [100.0, 101.0, 102.0, 103.0, 104.0],
+            left: 0.0,
+            right: 60.0,
+            breaks: Vec::new(),
+        };
+        let mut pg = Page::default();
+        pg.letters.extend(word("life", 10.0, 107.5, 0));
+        pg.letters.extend(word("To", 30.0, 115.5, 1));
+        pg.letters.extend(word("Voice", 33.0, 115.5, 2));
+        // a rehearsal mark, boxed, high in the gap: the next system's however near this staff
+        pg.letters.extend(word("G", 50.0, 108.0, 3));
+        let line = |x0: f64, x1: f64, y: f64| crate::page::HLine { x0, x1, y, w: 0.1 };
+        pg.hlines = vec![line(49.5, 51.5, 105.5), line(49.5, 51.5, 108.5)];
+        let texts = |next_top: f64| -> Vec<String> {
+            band(&pg, &staff, None, next_top, 0.0, 60.0)
+                .into_iter()
+                .map(|w| w.text)
+                .collect()
+        };
+        assert_eq!(texts(116.0), ["life"]);
+        // the page's last system: the band reaches twelve spaces under the staff
+        assert_eq!(texts(0.0), ["life", "To", "Voice", "G"]);
+    }
 
     fn w(text: &str, x0: f64) -> Word {
         Word {

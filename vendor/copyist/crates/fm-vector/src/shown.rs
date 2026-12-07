@@ -133,7 +133,7 @@ pub(crate) fn seen(pg: &Page, staves: &[Staff]) -> Seen {
         sung: (0..staves.len())
             .map(|i| {
                 let st = &staves[i];
-                let words = crate::lyrics::band(pg, st, staves.get(i + 1), st.left, st.right);
+                let words = crate::lyrics::band(pg, st, staves.get(i + 1), 0.0, st.left, st.right);
                 words
                     .iter()
                     .filter(|w| w.text.chars().any(char::is_alphabetic))

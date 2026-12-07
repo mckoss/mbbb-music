@@ -50,6 +50,9 @@ pub struct Sys<'a> {
     pub floor: f64,
     /// Staves with words sung under them: no other words are read there.
     pub sung: &'a BTreeSet<usize>,
+    /// The bottom line of the system above on the page when its last staff is sung, else 0: the
+    /// words in the upper half of the gap over this system are that staff's lyrics.
+    pub sung_above: f64,
 }
 
 /// Per bar, per staff: its notes and rests.
@@ -201,6 +204,10 @@ fn band_words(s: &Sys) -> Vec<Word> {
             let cy = w.base - 0.35 * w.size;
             w.base > s.ceiling.max(lo)
                 && w.base < hi
+                && !(s.sung_above > 0.0
+                    && cy < s.top()
+                    && crate::lyrics::nearer_above(w, s.sung_above, s.top())
+                    && !boxed(s.pg, w))
                 && l < cx
                 && cx < r
                 && !s.pg.in_frame(cx, cy)
@@ -954,7 +961,7 @@ fn tuplet_numbers(
 }
 
 /// Whether a word is boxed (a rehearsal mark): level lines over it and under it.
-fn boxed(pg: &Page, w: &Word) -> bool {
+pub(crate) fn boxed(pg: &Page, w: &Word) -> bool {
     let spans = |lo: f64, hi: f64| {
         pg.hlines.iter().any(|h| {
             lo < h.y && h.y < hi && h.x0 <= w.x0 + 0.1 * w.size && h.x1 >= w.x1 - 0.1 * w.size
@@ -1218,6 +1225,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_lyrics_of_a_sung_staff_above_are_no_words_over_the_system() {
+        // the system above ends in a sung staff (its bottom line at 104); this one's top line is
+        // at 116. Its lyric line (nearer it) is no mark here; the words nearer this staff are
+        let staves = [Staff {
+            lines: [116.0, 117.0, 118.0, 119.0, 120.0],
+            left: 0.0,
+            right: 50.0,
+            breaks: Vec::new(),
+        }];
+        let letters = |text: &str, x: f64, base: f64, run: usize| {
+            text.chars()
+                .enumerate()
+                .map(|(k, ch)| crate::page::Letter {
+                    ch,
+                    x0: x + k as f64,
+                    x1: x + k as f64 + 1.0,
+                    base,
+                    size: 2.0,
+                    run,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut pg = Page::default();
+        pg.letters.extend(letters("life", 10.0, 107.5, 0));
+        pg.letters.extend(letters("To", 30.0, 115.5, 1));
+        // a boxed rehearsal mark is this system's, however high in the gap
+        pg.letters.extend(letters("G", 40.0, 108.0, 2));
+        let line = |x0: f64, x1: f64, y: f64| crate::page::HLine { x0, x1, y, w: 0.1 };
+        pg.hlines = vec![line(39.5, 41.5, 105.5), line(39.5, 41.5, 108.5)];
+        let names = ["V".to_string()];
+        let sung = BTreeSet::new();
+        let s = Sys {
+            pg: &pg,
+            staves: &staves,
+            names: &names,
+            bars: &[(0.0, 50.0)],
+            sp: 1.0,
+            right: 50.0,
+            first_event: 5.0,
+            ceiling: 104.0,
+            floor: 0.0,
+            sung: &sung,
+            sung_above: 104.0,
+        };
+        let texts =
+            |s: &Sys| -> Vec<String> { band_words(s).into_iter().map(|w| w.text).collect() };
+        assert_eq!(texts(&s), ["To", "G"]);
+        // under a staff that is not sung, both are words over this system
+        assert_eq!(
+            texts(&Sys {
+                sung_above: 0.0,
+                ..s
+            }),
+            ["life", "To", "G"]
+        );
+    }
+
+    #[test]
     fn a_tuplet_s_number_set_as_text_is_no_fingering() {
         // three notes read as a triplet (group 7) at 10, 14, 18; a 3 over their middle is
         // the triplet's number, a second 3 by the first note a finger, and a 2 a finger
@@ -1310,6 +1375,7 @@ mod tests {
             ceiling: 0.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         let eight = |y: f64| Glyph {
             code: 0xE510,
@@ -1384,6 +1450,7 @@ mod tests {
             ceiling: 90.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         let mut open = Open::default();
         let marks = pedals(&s, &mut open);
@@ -1434,6 +1501,7 @@ mod tests {
             ceiling: 0.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         assert_eq!(ottava_line(&s, &eight), Some((20.6, Some(false))));
         // its notes: the first is set left of the mark (a chord's head beside the others), the
@@ -1501,6 +1569,7 @@ mod tests {
             ceiling: 0.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         assert_eq!(ottava_line(&s, &eight), Some((26.0, Some(false))));
     }
@@ -1542,6 +1611,7 @@ mod tests {
             ceiling: 0.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         let (end, low) = ottava_line(&s, &eight).unwrap();
         assert!(end > 59.0);
@@ -1574,6 +1644,7 @@ mod tests {
             ceiling: 116.0,
             floor: 0.0,
             sung: &sung,
+            sung_above: 0.0,
         };
         let mut bars: Bars = vec![vec![notes_at(&[10.0, 30.0], 131.0)]];
         ottavas(&s, &mut bars, &mut Open::default());
@@ -1606,6 +1677,7 @@ mod tests {
             ceiling: 90.0,
             floor,
             sung: &sung,
+            sung_above: 0.0,
         };
         pedals(&s, open)
     }
