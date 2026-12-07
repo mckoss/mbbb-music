@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { matchClose, topLevelBlocks, musicVariables, staves, parseConverted, midiTempo } from '../src/lilypond/lyparse.js';
 import { keyNone, layoutBreaks, drumify, drumStaff, nameMarkup, setInstrumentName, drumFamily, drumNamer, GM_DRUM_NAMES } from '../src/lilypond/fixups.js';
 import { readParts, readTitle, fixRests } from '../src/lilypond/musicxml.js';
-import { planSong, partSlug, fullScoreLy, partLy, midiLy, scoreStaffSize } from '../src/lilypond/generate.js';
+import { planSong, partSlug, fullScoreLy, partLy, midiLy, scoreStaffSize, spacingFor } from '../src/lilypond/generate.js';
 import { parseMidi, compareMidi } from '../src/lilypond/midi.js';
 import { lilypondEntries, outputType, LILYPOND_SOURCE } from '../src/lilypond/catalog-entries.js';
 import { buildCatalog } from '../src/sync/catalog.js';
@@ -586,4 +586,10 @@ test('a long Lyre header shrinks to fit the card', async () => {
   const font = await (await PDFDocument.create()).embedFont('Helvetica-Bold');
   assert.ok(font.widthOfTextAtSize(header, 13) > 504 - 36, 'the test header really is too long at 13 pt');
   assert.ok(item.x >= 18 - 0.5);
+});
+
+test('spacingFor takes eighths as the spacing base only for music with 16ths or shorter', () => {
+  assert.match(spacingFor("{ c'8 d'16 e'16 r4 }"), /common-shortest-duration = #\(ly:make-moment 1\/8\)/);
+  assert.match(spacingFor("{ r16 e''32 }"), /common-shortest-duration/);
+  assert.equal(spacingFor("{ c'4 d'8 r8 \\tuplet 3/2 { e'8 f' g' } \\time 3/16 c'2 }"), '');
 });
