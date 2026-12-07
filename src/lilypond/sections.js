@@ -235,13 +235,21 @@ export function markSections(ly, sections, short = [], bars = []) {
   return out;
 }
 
-/** The LilyPond definitions a marked score needs, for one kind of output. */
+/**
+ * The LilyPond definitions a marked score needs, for one kind of output:
+ * 'letter' (a Letter part), 'lyre', 'score' (the full score) or 'midi'.
+ */
 export function sectionDefs(kind) {
   if (kind === 'midi') {
     return 'mbbbSong = #(define-music-function (title) (string?) #{ #})\nmbbbSongQuiet = { }\nmbbbSongFirst = #(define-music-function (title) (string?) #{ #})';
   }
-  const brk = kind === 'lyre' ? '\\pageBreak' : '\\break';
+  // A Letter part never turns the page inside a song: page breaks are forbidden
+  // everywhere and allowed again only where a song starts, so a song that does
+  // not fit under the one before moves whole to the next page.
+  const part = kind === 'letter';
+  const brk = kind === 'lyre' ? '\\pageBreak' : part ? "\\break \\once \\override Score.NonMusicalPaperColumn.page-break-permission = #'allow" : '\\break';
   return [
+    ...(part ? ['\\layout { \\context { \\Score \\override NonMusicalPaperColumn.page-break-permission = ##f } }'] : []),
     // No courtesy key or time signature after the song before: the new one prints with its own first line.
     `mbbbSong = #(define-music-function (title) (string?) #{ \\bar "|." ${brk} \\once \\set Staff.printKeyCancellation = ##f \\once \\set Staff.explicitKeySignatureVisibility = #end-of-line-invisible \\once \\override Staff.TimeSignature.break-visibility = #end-of-line-invisible \\set Score.currentBarNumber = #1 \\sectionLabel \\markup \\bold #title #})`,
     `mbbbSongQuiet = { }`,

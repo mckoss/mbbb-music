@@ -396,7 +396,7 @@ function preamble(staffSize, music = '', kind = 'letter') {
 export function fullScoreLy(src, title) {
   const size = scoreStaffSize(src.parts.length);
   return [
-    preamble(size, src.music),
+    preamble(size, src.music, 'score'),
     headerBlock(title, src.header),
     `\\paper {\n  ${[...LY_FORMATS.letter.paper, ...NO_TITLES].join('\n  ')}\n}`,
     src.music,
