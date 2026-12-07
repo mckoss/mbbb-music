@@ -300,3 +300,114 @@ export function needsAltoHorn(tune) {
   const all = [...(tune.parts ?? []), ...(tune.masked ?? [])];
   return !all.some((p) => p.instrumentSlug === 'alto-horn' && !String(p.source ?? '').startsWith('lilypond'));
 }
+
+// ── "Read as": any pitched part, transposed on demand for another instrument ──
+
+/**
+ * How each instrument reads: the pitch its written middle C sounds (LilyPond's
+ * `\transposition` pitch), its clef, and a comfortable written range (MIDI
+ * notes) to fit the octave to. The band's trombone, euphonium and tuba parts
+ * are concert pitch in bass clef ("B♭" in their labels is the instrument's own
+ * pitch, not the notation).
+ *
+ * @type {Record<string, { pitch: string, clef: string, range: { low: number, high: number } }>}
+ */
+export const READ_AS = {
+  flute: { pitch: "c'", clef: 'treble', range: { low: 60, high: 91 } },
+  melodica: { pitch: "c'", clef: 'treble', range: { low: 53, high: 84 } },
+  clarinet: { pitch: 'bes', clef: 'treble', range: { low: 52, high: 84 } },
+  'soprano-sax': { pitch: 'bes', clef: 'treble', range: { low: 58, high: 84 } },
+  'alto-sax': { pitch: 'es', clef: 'treble', range: { low: 58, high: 84 } },
+  'tenor-sax': { pitch: 'bes,', clef: 'treble', range: { low: 58, high: 84 } },
+  'bari-sax': { pitch: 'es,', clef: 'treble', range: { low: 57, high: 84 } },
+  trumpet: { pitch: 'bes', clef: 'treble', range: TRUMPET_RANGE },
+  'alto-horn': { pitch: 'es', clef: 'treble', range: ALTO_HORN_RANGE },
+  mellophone: { pitch: 'f', clef: 'treble', range: { low: 55, high: 79 } },
+  'french-horn': { pitch: 'f', clef: 'treble', range: { low: 53, high: 79 } },
+  trombone: { pitch: "c'", clef: 'bass', range: { low: 40, high: 67 } },
+  euphonium: { pitch: "c'", clef: 'bass', range: { low: 40, high: 67 } },
+  tuba: { pitch: "c'", clef: 'bass', range: { low: 28, high: 58 } },
+};
+
+/** A LilyPond absolute pitch ("bes,", "c'") as { name, octave, midi }. */
+function parsePitch(text) {
+  const m = String(text).match(PITCH_RE);
+  if (!m) throw new Error(`Not a pitch: ${text}`);
+  const octave = (m[2].match(/'/g) ?? []).length - (m[2].match(/,/g) ?? []).length;
+  return { name: m[1], octave, midi: 48 + 12 * octave + PITCH_NAMES.get(m[1]) };
+}
+
+/** MIDI note of a LilyPond absolute pitch (middle C, "c'", is 60). */
+export const pitchMidi = (text) => parsePitch(text).midi;
+
+/**
+ * The pitch a voice's written middle C sounds: its `\transposition`, or middle
+ * C (concert pitch) when it has none — what the build's own MIDI plays.
+ *
+ * @param {string} varText
+ */
+export function soundingPitch(varText) {
+  const m = String(varText).match(new RegExp(`\\\\transposition\\s+((?:${NAME_ALT})[',]*)(?![A-Za-z])`));
+  return m ? m[1] : "c'";
+}
+
+/**
+ * The whole-part octave that suits the target best: fewest notes outside its
+ * range, then the smallest move (the tune stays nearest where it sounded).
+ *
+ * @param {string[]} bodies   The staff's voices (absolute pitches).
+ * @param {number} interval   Semitones from written source to written target, before any octave.
+ * @param {{ low: number, high: number }} range
+ * @returns {number} octaves to add
+ */
+export function pickOctave(bodies, interval, range) {
+  const notes = bodies.flatMap((b) => scanNotes(b)).filter((t) => t.type === 'pitch' && !t.cue);
+  if (!notes.length) return 0;
+  const mid = (range.low + range.high) / 2;
+  let best = 0;
+  let bestScore = [Infinity, Infinity, Infinity];
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+    let out = 0;
+    let far = 0;
+    for (const n of notes) {
+      const w = n.midi + interval + 12 * k;
+      if (w < range.low || w > range.high) out++;
+      far += Math.abs(w - mid);
+    }
+    const score = [out, Math.abs(k), far];
+    if (score[0] < bestScore[0] || (score[0] === bestScore[0] && (score[1] < bestScore[1] || (score[1] === bestScore[1] && score[2] < bestScore[2])))) {
+      best = k;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * One voice variable rewritten to be read on `to`, sounding as written. With
+ * `fit`, phrases may also move an octave each to stay in range (reported in
+ * `moved`); without it the whole part keeps the one octave given.
+ *
+ * @param {string} prefix   Prefix of the new variable's name.
+ * @param {string} name     The source voice variable.
+ * @param {string} varText  Its `Name = { … }` text (absolute pitches).
+ * @param {{ to: string, source: string, octave: number, fit: boolean }} opts
+ *   `source`: the staff's sounding pitch (soundingPitch); `octave`: octaves added.
+ */
+export function readAsVoice(prefix, name, varText, { to, source, octave, fit }) {
+  const target = READ_AS[to];
+  if (!target) throw new Error(`No reading for ${to}`);
+  const src = parsePitch(source);
+  const tgt = parsePitch(target.pitch);
+  const interval = src.midi - tgt.midi + 12 * octave;
+  const open = varText.indexOf('{');
+  let body = varText.slice(open).replace(/\\clef\s+(?:"[^"]*"|[A-Za-z_^0-9]+)/g, `\\clef "${target.clef}"`);
+  body = body.replace(TRANSPOSITION_RE, '');
+  const res = fit ? rangeFit(body, { interval, range: target.range }) : { text: body, moved: [], outOfRange: 0 };
+  if (!fit) {
+    res.outOfRange = scanNotes(body).filter((t) => t.type === 'pitch' && !t.cue && (t.midi + interval < target.range.low || t.midi + interval > target.range.high)).length;
+  }
+  const v = `${prefix}${name}`;
+  const toPitch = `${src.name}${marks(src.octave + octave)}`;
+  return { name: v, text: `${v} = \\transpose ${target.pitch} ${toPitch} ${res.text}`, moved: res.moved, outOfRange: res.outOfRange };
+}

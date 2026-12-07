@@ -10,7 +10,7 @@ import { formatPacificDateTime } from '$lib/time';
 export function load({ locals, params }) {
   if (locals.user?.role !== 'admin') throw error(403, 'Admins only');
   const e = getHistoryEntry(params.id);
-  if (!e || (e.kind !== 'mscz' && e.kind !== 'pdf' && e.kind !== 'mix')) throw error(404, 'No such build');
+  if (!e || (e.kind !== 'mscz' && e.kind !== 'pdf' && e.kind !== 'mix' && e.kind !== 'reading')) throw error(404, 'No such build');
   const user = e.requestedBy ? listUsers().find((u) => u.email === e.requestedBy) : null;
   const at = e.startedAt ?? e.queuedAt;
   const files = [...(e.files ?? [])].sort(
@@ -21,7 +21,7 @@ export function load({ locals, params }) {
       id: e.id,
       slug: e.slug,
       title: e.title,
-      what: e.kind === 'mix' ? 'Practice mix rendered from the song’s band MIDI' : buildWhat(e.kind, e.ai, e.review),
+      what: e.kind === 'mix' ? 'Practice mix rendered from the song’s band MIDI' : e.kind === 'reading' ? 'A part engraved for another instrument, from the song’s LilyPond build' : buildWhat(e.kind, e.ai, e.review),
       when: formatPacificDateTime(new Date(at).toISOString()),
       seconds: e.startedAt && e.finishedAt ? Math.round((e.finishedAt - e.startedAt) / 1000) : null,
       by: user?.name || e.requestedBy || 'Unknown',

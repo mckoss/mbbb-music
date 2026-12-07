@@ -166,6 +166,25 @@ test('refreshAudioFromLy renders a stored master to real-instrument MIDI', { ski
   assert.equal(midiTrackCount(bytes), 3);
 });
 
+test('readingsOnly engraves just the transposition a player asked for', { skip: !hasLilypond && 'LilyPond not installed', timeout: 120_000 }, async () => {
+  const dir = tmp('mbbb-readas-');
+  const xmlPath = join(dir, 's.musicxml');
+  writeFileSync(xmlPath, SONG());
+  const lines = [];
+  const r = await renderMusicXml({
+    xmlPath, songSlug: 'song', title: 'Song', workDir: join(dir, 'w'), readingsOnly: true,
+    readAs: [{ from: 'trumpet', partNumber: null, to: 'trombone' }], log: (m) => lines.push(m),
+  });
+  assert.deepEqual(r.outputs.map((o) => o.name), ['song-trumpet-bflat-for-trombone-bflat-letter.pdf', 'song-trumpet-bflat-for-trombone-bflat-lyre.pdf']);
+  assert.ok(r.outputs.every((o) => o.kind === 'part' && o.transposition.to === 'trombone' && o.transposition.from === 'trumpet'));
+  assert.equal(r.midi, null);
+  assert.deepEqual(r.report.warnings, []);
+  assert.ok(readFileSync(r.outputs[0].path).subarray(0, 4).toString() === '%PDF');
+  // An ordinary build engraves none unless asked.
+  const plain = await renderMusicXml({ xmlPath, songSlug: 'song', title: 'Song', workDir: join(dir, 'p'), formats: ['letter'], audio: false });
+  assert.ok(plain.outputs.every((o) => !o.transposition));
+});
+
 // A tiny two-track MIDI: tempo track, then two note tracks.
 function tinyMidi() {
   const trk = (body) => Buffer.concat([Buffer.from('MTrk'), Buffer.from([0, 0, 0, body.length]), Buffer.from(body)]);

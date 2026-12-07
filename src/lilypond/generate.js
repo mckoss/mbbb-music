@@ -7,8 +7,8 @@
 import { parseConverted } from './lyparse.js';
 import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
-import { isTromboneSource, hornName, hornVoice, isAltoSaxSource, trumpetName, trumpetVoice } from './derive.js';
-import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
+import { isTromboneSource, hornName, hornVoice, READ_AS, pickOctave, pitchMidi, readAsVoice, soundingPitch } from './derive.js';
+import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectKey, detectPartNumbers, instrumentLabel, translatePartName } from '../sync/instruments.js';
 import { FORMATS } from '../scores/formats.js';
 
 export const LILYPOND_VERSION = '2.24.3';
@@ -175,7 +175,7 @@ export function partSlug(partName, index) {
  * @property {string} [derivedFrom]  Source part name of a derived (alto horn) part.
  * @property {Array<{ from: number, to: number, octaves: number }>} [moved]  Phrases range-fitted by octave.
  * @property {number} [outOfRange]  Notes still outside the target range.
- * @property {{ from: string, to: string, partNumber: number | null }} [transposition]
+ * @property {{ from: string, to: string, partNumber: number | null, octave?: number }} [transposition]
  *   Set on a part that is another instrument's part, transposed to be read on
  *   `to` (offered as a "read as" option, never as a part of its own).
  */
@@ -197,9 +197,11 @@ export function partSlug(partName, index) {
  *
  * @param {string} converted         musicxml2ly output (run with --absolute).
  * @param {import('./musicxml.js').PartInfo[]} parts  From the MusicXML, score order.
- * @param {{ altoHorn?: boolean, saxTrumpet?: boolean }} [opts]  altoHorn: add an
- *   E♭ alto horn part for each trombone part; saxTrumpet: add a B♭ trumpet
- *   transposition of each alto sax part. Derived parts are engraved as parts
+ * @param {{ altoHorn?: boolean, saxTrumpet?: boolean, readAs?: Array<{ from: string, partNumber: number | null, to: string, octave?: number }> }} [opts]
+ *   altoHorn: add an E♭ alto horn part for each trombone part; readAs: the
+ *   "read as" transpositions to make (a part of instrument `from`, for `to`;
+ *   `octave`: a player's shift from the best-fitting octave); saxTrumpet: every
+ *   alto sax part for trumpet. Derived parts are engraved as parts
  *   only, never in the full score or the audio.
  * @returns {SongSources}
  */
@@ -270,11 +272,57 @@ export function planSong(converted, parts, opts = {}) {
       return { name: hornName(plan.name), slug: `alto-horn-eflat-from-trombone${num ? `-part${num}` : ''}` };
     }, 'french horn', () => ({}));
   }
+  // "Read as" transpositions (derive.js): a part rewritten for another
+  // instrument, each made when a player asks for it. `saxTrumpet` asks for
+  // every alto sax part for trumpet.
+  const instrumentOf = (plan) => detectInstrument(translatePartName(plan.name))?.slug ?? null;
+  const numberOf = (plan) => detectPartNumbers(translatePartName(plan.name))[0] ?? null;
+  const wanted = [...(opts.readAs ?? [])];
   if (opts.saxTrumpet) {
-    derive(isAltoSaxSource, trumpetVoice, (plan) => ({ name: trumpetName(plan.name), slug: `${plan.slug}-for-trumpet-bflat` }), 'trumpet', (plan) => {
-      const nums = detectPartNumbers(translatePartName(plan.name));
-      return { transposition: { from: 'alto-sax', to: 'trumpet', partNumber: nums[0] ?? null } };
-    });
+    for (const plan of plans) if (!plan.drums && instrumentOf(plan) === 'alto-sax') wanted.push({ from: 'alto-sax', partNumber: numberOf(plan), to: 'trumpet' });
+  }
+  const made = new Set();
+  for (const want of wanted) {
+    if (!READ_AS[want.to] || want.to === want.from) continue;
+    const ofInstrument = [...plans.entries()].filter(([i, pl]) => !pl.drums && p.staves[i].voices.length && instrumentOf(pl) === want.from);
+    // A request without a part number means the instrument's only part, else its unnumbered one.
+    const sources = ofInstrument.filter(([, pl]) => numberOf(pl) === (want.partNumber ?? null) || (want.partNumber == null && ofInstrument.length === 1));
+    for (const [i, plan] of sources) {
+      const id = `${i}:${want.to}`;
+      if (made.has(id)) continue;
+      made.add(id);
+      const voices = p.staves[i].voices;
+      const texts = voices.map((v) => variables.get(v) ?? '');
+      const source = soundingPitch(texts.join('\n'));
+      const target = READ_AS[want.to];
+      const interval = pitchMidi(source) - pitchMidi(target.pitch);
+      const shift = Number.isInteger(want.octave) ? want.octave : 0;
+      const octave = pickOctave(texts.map((x) => x.slice(x.indexOf('{'))), interval, target.range) + shift;
+      const prefix = `For${want.to.replace(/(^|-)([a-z])/g, (_, _d, c) => c.toUpperCase())}`;
+      let staff = plan.staff;
+      const moved = [];
+      let outOfRange = 0;
+      for (const [k, v] of voices.entries()) {
+        // An octave the player chose is kept for the whole part; otherwise each phrase may move to stay in range.
+        const d = readAsVoice(prefix, v, texts[k], { to: want.to, source, octave, fit: !shift });
+        variables.set(d.name, d.text);
+        staff = staff.replace(new RegExp(`\\\\${v}(?![A-Za-z])`, 'g'), `\\${d.name}`);
+        moved.push(...d.moved);
+        outOfRange += d.outOfRange;
+      }
+      const key = DEFAULT_KEY_BY_SLUG[want.to];
+      const keyLabel = { bflat: ' B♭', eflat: ' E♭', f: ' F' }[key] ?? '';
+      const name = `${String(plan.name).trim()} for ${instrumentLabel(want.to) ?? want.to}${keyLabel}`;
+      let slug = `${plan.slug}-for-${want.to}${key ? `-${key}` : ''}`;
+      const n = (used.get(slug) ?? 0) + 1;
+      used.set(slug, n);
+      if (n > 1) slug = `${slug}-${n}`;
+      staff = setInstrumentName(setMidiSound(staff, (instrumentLabel(want.to) ?? want.to).toLowerCase()), name);
+      derived.push({
+        name, slug, staff, drums: false, derivedFrom: plan.name, moved, outOfRange,
+        transposition: { from: want.from, to: want.to, partNumber: numberOf(plan), ...(shift ? { octave: shift } : {}) },
+      });
+    }
   }
 
   const music = [...p.schemeDefs, ...variables.values()].join('\n\n');

@@ -65,6 +65,7 @@ export interface Transposition extends CatalogAsset {
   to: string; // instrument slug it is written for ('trumpet')
   partNumber: number | null; // the source part's number
   format: string; // 'letter' | 'lyre'
+  octave?: number; // octaves a player moved it from the best-fitting one
   draft?: boolean; // read from the band's PDFs by OMR — check against the original
 }
 

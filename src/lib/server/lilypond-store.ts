@@ -19,7 +19,7 @@ export interface LilypondOutput {
   part?: string;
   size?: number;
   /** Another instrument's part transposed to be read on `to` (a "read as" option). */
-  transposition?: { from: string; to: string; partNumber: number | null };
+  transposition?: { from: string; to: string; partNumber: number | null; /** Octaves a player moved it from the best fit. */ octave?: number };
 }
 
 export interface PartCheck {
@@ -168,6 +168,22 @@ export function recordBuild(slug: string, build: LilypondBuild): void {
   const data = readState();
   data.songs[slug] = build;
   writeState(data);
+}
+
+/**
+ * Add "read as" transpositions a player asked for to a song's build, replacing
+ * any it already had for the same part and instrument. False when the song was
+ * rebuilt meanwhile (the readings were made from other notes).
+ */
+export function addReadings(slug: string, musicxmlSha256: string, outputs: LilypondOutput[]): boolean {
+  const data = readState();
+  const build = data.songs[slug];
+  if (!build || build.musicxmlSha256 !== musicxmlSha256) return false;
+  const same = (a: LilypondOutput['transposition'], b: LilypondOutput['transposition']) =>
+    Boolean(a && b && a.from === b.from && a.to === b.to && (a.partNumber ?? null) === (b.partNumber ?? null));
+  build.outputs = [...build.outputs.filter((o) => !outputs.some((n) => same(o.transposition, n.transposition))), ...outputs];
+  writeState(data);
+  return true;
 }
 
 /** Publish (or unpublish) a song's draft build to players. False when there is no draft. */

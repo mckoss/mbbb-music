@@ -86,6 +86,7 @@ async function omrPdf(tools, pdfPath, outDir) {
  *   OMR reading (and AI corrections) while its PDF is unchanged, and every
  *   unchanged LilyPond step.
  * @param {string} [opts.renderDate]  Date stamp printed on the PDFs (renderStamp).
+ * @param {Array<{ from: string, partNumber: number | null, to: string, octave?: number }>} [opts.readAs]  "Read as" transpositions to engrave too.
  * @param {boolean} [opts.force]  Read every PDF (and run the AI) again.
  * @param {'auto'|'audiveris'} [opts.reader]  auto (default): copyist first, Audiveris
  *   when copyist can't read a PDF well; audiveris: an admin's override for this song.
@@ -279,6 +280,7 @@ export async function buildFromPdfs(opts) {
       return o ? readerNote([o], Boolean(opts.ai && ai)) : undefined;
     },
     renderDate: opts.renderDate,
+    readAs: opts.readAs,
     // Parts are engraved for comparison against the band's PDFs; the catalog
     // keeps them as draft parts, out of players' part pickers.
     warnings,

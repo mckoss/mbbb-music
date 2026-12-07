@@ -24,6 +24,7 @@ import { casPath, getCatalog } from './library.js';
 import { readState, recordBuild, removeBuild, storeBlob, type LilypondBuild, type LilypondOutput, type OmrPartReport } from './lilypond-store.js';
 import { filesOf, saveBuildHistory } from './build-history.js';
 import { addUsage, emptyUsage, type AiUsage } from '$lib/ai-spend';
+import { readingsOf } from './read-as.js';
 
 export interface JobLine {
   t: number;
@@ -208,6 +209,8 @@ async function runJob(job: Job) {
             title: tune.title,
             workDir: join(workDir, 'build'),
             altoHorn: needsAltoHorn(plan.tune as Parameters<typeof needsAltoHorn>[0]),
+            // The "read as" transpositions players asked for come along on a rebuild.
+            readAs: readingsOf(prev),
             cache,
             force: job.force,
             reused: job.reused,
@@ -223,6 +226,7 @@ async function runJob(job: Job) {
             cache,
             force: job.force,
             reader: job.reader,
+            readAs: readingsOf(prev),
             renderDate: renderStamp(new Date(), job.timeZone),
             // The SDK reads ANTHROPIC_API_KEY from the environment (Railway variable).
             ai: job.ai

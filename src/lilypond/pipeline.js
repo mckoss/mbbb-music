@@ -275,7 +275,7 @@ export function barProblems(stderr, what) {
  * @property {'score'|'part'|'audio'|'source'} kind
  * @property {string} [format] letter | lyre
  * @property {string} [part]   Part display name.
- * @property {{ from: string, to: string, partNumber: number | null }} [transposition]
+ * @property {{ from: string, to: string, partNumber: number | null, octave?: number }} [transposition]
  *   Another instrument's part, transposed to be read on `to`.
  * @property {boolean} [reused]  Taken from the build cache: its inputs had not changed.
  */
@@ -311,6 +311,7 @@ export function barProblems(stderr, what) {
  * @param {string[]} [opts.formats]  Part formats (default letter + lyre).
  * @param {boolean} [opts.audio]   Render the MP3 (default true).
  * @param {boolean} [opts.altoHorn]  Add E♭ alto horn parts transcribed from the trombones.
+ * @param {Array<{ from: string, partNumber: number | null, to: string, octave?: number }>} [opts.readAs]  "Read as" transpositions to engrave too.
  * @param {import('./build-cache.js').BuildCache} [opts.cache]  Reuse unchanged steps.
  * @param {string} [opts.renderDate]  Date stamp printed on the PDFs (renderStamp).
  * @param {boolean} [opts.force]   Redo every step (still fills the cache).
@@ -396,9 +397,10 @@ export async function convertMscz(opts) {
  * @param {boolean} [opts.parts]         Engrave per-part PDFs (default true).
  * @param {boolean} [opts.altoHorn]      Also engrave E♭ alto horn parts made
  *                                       from the trombone parts (derive.js).
- * @param {boolean} [opts.saxTrumpet]    Engrave a B♭ trumpet transposition of
- *                                       each alto sax part (default true, even
- *                                       for a draft).
+ * @param {Array<{ from: string, partNumber: number | null, to: string, octave?: number }>} [opts.readAs]
+ *   "Read as" transpositions to engrave (planSong), even for a draft.
+ * @param {boolean} [opts.readingsOnly]  Engrave only those transpositions: no
+ *   score, parts, master or audio (a player asked for one; `midi` is null).
  * @param {string[]} [opts.formats]
  * @param {boolean} [opts.audio]
  * @param {string} [opts.source]        Where the master came from, for the PDF
@@ -441,7 +443,7 @@ export async function renderMusicXml(opts) {
   await writeFile(markedPath, markCues(fixRests(xml)));
   const convertedPath = join(workDir, 'converted.ly');
   await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
-  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false, saxTrumpet: opts.saxTrumpet !== false }), swing: readSwing(xml) };
+  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false && !opts.readingsOnly, readAs: opts.readAs ?? [] }), swing: readSwing(xml) };
   log(`Planned ${src.parts.length} parts${src.swing ? ` (swing ${src.swing.first}:${src.swing.second})` : ''}`);
 
   // Render with LilyPond.
@@ -461,9 +463,10 @@ export async function renderMusicXml(opts) {
     return own ? sourceNote(lilypondVersion, own) : note;
   };
   const scoreSource = fullScoreLy(src, title);
+  const only = Boolean(opts.readingsOnly);
   const jobs = [
-    { base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score', note },
-    ...src.parts.filter(engraves).flatMap((p) =>
+    ...(only ? [] : [{ base: `${songSlug}-score-letter`, source: scoreSource, kind: 'score', format: 'letter', part: 'Full score', note }]),
+    ...src.parts.filter((p) => (only ? Boolean(p.transposition) : engraves(p))).flatMap((p) =>
       formats.map((f) => ({
         base: `${songSlug}-${p.slug}-${f}`,
         source: partLy(src, p, title, f),
@@ -532,6 +535,17 @@ export async function renderMusicXml(opts) {
     log(`Bar check: ${barIssues.length} problem${barIssues.length === 1 ? '' : 's'}`);
     warnings.push(...barIssues);
   }
+  const reportParts = src.parts.map((p) => ({
+    name: p.name,
+    slug: p.slug,
+    drums: p.drums,
+    ...(p.derivedFrom ? { derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 } : {}),
+    ...(p.transposition ? { transposition: p.transposition } : {}),
+  }));
+  if (only) {
+    outputs.sort((a, b) => a.name.localeCompare(b.name));
+    return { outputs, report: { title, parts: reportParts, checks: null, passed: false, warnings, versions: { ...(opts.versions ?? {}), lilypond: lilypondVersion }, reused }, midi: null, xmlPath };
+  }
   if (!outputs.some((o) => o.kind === 'score')) throw new Error(warnings.find((w) => /score-letter/.test(w)) || 'Full score failed');
 
   // The LilyPond master: the full-score source carries all the music.
@@ -558,13 +572,7 @@ export async function renderMusicXml(opts) {
     outputs,
     report: {
       title,
-      parts: src.parts.map((p) => ({
-        name: p.name,
-        slug: p.slug,
-        drums: p.drums,
-        ...(p.derivedFrom ? { derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 } : {}),
-        ...(p.transposition ? { transposition: p.transposition } : {}),
-      })),
+      parts: reportParts,
       checks,
       passed,
       warnings,
