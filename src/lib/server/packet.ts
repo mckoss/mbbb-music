@@ -199,3 +199,26 @@ export async function buildPacketPdf(
   if (title) merged.setTitle(title);
   return merged.save();
 }
+
+/**
+ * The charts for a bulk print from the library: the chosen songs in the order
+ * given, each resolved for the instrument/format exactly as a gig packet would
+ * be. A song with no part for the instrument falls back to its full score only
+ * when `scores` is set; otherwise it is left out.
+ */
+export function libraryCharts(
+  catalog: Catalog,
+  slugs: string[],
+  instrument: string,
+  format: PrintFormat,
+  opts: { scores?: boolean } = {}
+): PacketChart[] {
+  const bySlug = new Map(catalog.tunes.map((t) => [t.slug, t]));
+  const songSlugs = [...new Set(slugs)].filter((slug) => {
+    const tune = bySlug.get(slug);
+    if (!tune) return false;
+    const pdfs = activePdfs(tune, instrument, format);
+    return pdfs.length > 0 && (opts.scores || pdfs.some((p) => !p.isScore));
+  });
+  return packetCharts({ sets: [{ songSlugs }] } as unknown as Gig, catalog, instrument, format);
+}
