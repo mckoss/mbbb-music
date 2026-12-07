@@ -29,7 +29,59 @@ function decodeXml(s) {
  * @property {boolean} unpitched
  * @property {Record<string, number>} drumMap   e.g. { 'c5': 38, 'f4': 36 }
  * @property {number|null} staffLines
+ * @property {Array<{ staff: number, extract: boolean }>} [extraStaves]  Its staves after the first.
  */
+
+/**
+ * A part's staves after the first. MuseScore scores for a pair of players
+ * ("Trumpets 1 & 2") often carry the pair on staff 1 and each player's own
+ * line again on hidden staves 2 and 3, for making parts. Such a staff is an
+ * `extract`: nearly all its notes sound on staff 1 too, so it belongs in a
+ * part of its own but not in the score or the audio. Any other extra staff
+ * (a keyboard's left hand, a divisi line) is music of its own.
+ *
+ * @param {string} body  One <part>'s content.
+ * @returns {Array<{ staff: number, extract: boolean }>}
+ */
+function extraStaves(body) {
+  const count = Number(body.match(/<staves>\s*(\d+)\s*<\/staves>/)?.[1] ?? 1);
+  if (count < 2) return [];
+  const notes = new Map();
+  let bar = 0;
+  for (const m of body.matchAll(/<measure\b[\s\S]*?<\/measure>/g)) {
+    bar++;
+    let at = 0;
+    let chordAt = 0;
+    for (const e of m[0].matchAll(/<(note|backup|forward)\b[^>]*>((?:(?!<\/\1>)[\s\S])*)<\/\1>/g)) {
+      const d = Number(e[2].match(/<duration>\s*(\d+)/)?.[1] ?? 0);
+      if (e[1] === 'backup') at -= d;
+      else if (e[1] === 'forward') at += d;
+      else {
+        const chord = /<chord\s*\/>/.test(e[2]);
+        const onset = chord ? chordAt : at;
+        const p = e[2].match(/<pitch>\s*<step>([A-G])<\/step>\s*(?:<alter>(-?[\d.]+)<\/alter>\s*)?<octave>(\d+)/);
+        if (p) {
+          const staff = Number(e[2].match(/<staff>\s*(\d+)/)?.[1] ?? 1);
+          const set = notes.get(staff) ?? new Set();
+          set.add(`${bar}:${onset}:${p[1]}${p[2] ?? ''}${p[3]}`);
+          notes.set(staff, set);
+        }
+        if (!chord && !/<grace\b/.test(e[2])) {
+          chordAt = at;
+          at += d;
+        }
+      }
+    }
+  }
+  const main = notes.get(1) ?? new Set();
+  const out = [];
+  for (let staff = 2; staff <= count; staff++) {
+    const own = [...(notes.get(staff) ?? [])];
+    const shared = own.filter((k) => main.has(k)).length;
+    out.push({ staff, extract: own.length > 0 && shared / own.length >= 0.8 });
+  }
+  return out;
+}
 
 /**
  * @param {string} xml  A MusicXML score-partwise document.
@@ -39,7 +91,8 @@ export function readParts(xml) {
   const scoreParts = new Map();
   for (const m of xml.matchAll(/<score-part\s+id="([^"]+)"[^>]*>([\s\S]*?)<\/score-part>/g)) {
     const [, id, body] = m;
-    const name = decodeXml((body.match(/<part-name[^>]*>([\s\S]*?)<\/part-name>/)?.[1] ?? '').trim());
+    // MuseScore escapes "&" twice in part names ("Flutes 1 &amp;amp; 2").
+    const name = decodeXml(decodeXml((body.match(/<part-name[^>]*>([\s\S]*?)<\/part-name>/)?.[1] ?? '').trim()));
     // midi-unpitched is 1-based (MIDI note + 1), per the MusicXML spec.
     const midiOf = new Map();
     for (const mi of body.matchAll(/<midi-instrument\s+id="([^"]+)"[^>]*>([\s\S]*?)<\/midi-instrument>/g)) {
@@ -74,7 +127,7 @@ export function readParts(xml) {
     for (const [pos, v] of votes) {
       drumMap[pos] = [...v.entries()].sort((a, b) => b[1] - a[1])[0][0];
     }
-    parts.push({ id, name: sp.name || id, unpitched, drumMap, staffLines: staffLines ? Number(staffLines[1]) : null });
+    parts.push({ id, name: sp.name || id, unpitched, drumMap, staffLines: staffLines ? Number(staffLines[1]) : null, extraStaves: extraStaves(body) });
   }
   return parts;
 }

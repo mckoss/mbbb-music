@@ -26,6 +26,7 @@ import { promisify } from 'node:util';
 
 import { resolveMscore, runMscore } from '../scores/musescore.js';
 import { readParts, readTitle, readSwing, markCues, fixRests } from './musicxml.js';
+import { songSections, markSections } from './sections.js';
 import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
 import { renderStamp, stampCorners, pageCount } from '../scores/stamp.js';
 import { hashFile, noCache, stepKey } from './build-cache.js';
@@ -423,7 +424,7 @@ export async function renderMusicXml(opts) {
   const formats = opts.formats ?? Object.keys(LY_FORMATS);
   // A draft (parts: false) still engraves transpositions: they read the draft's
   // own sax line for another instrument and never stand in for a band part.
-  const engraves = (p) => opts.parts !== false || Boolean(p.transposition);
+  const engraves = (p) => !p.scoreOnly && (opts.parts !== false || Boolean(p.transposition));
   const tools = toolPaths(opts.env);
   const warnings = opts.warnings ?? [];
   const cache = opts.cache ?? noCache;
@@ -440,11 +441,17 @@ export async function renderMusicXml(opts) {
   // Cue notes are tagged first: musicxml2ly would otherwise drop the fact.
   const markedPath = join(workDir, 'marked.musicxml');
   // Rests are made writable too: musicxml2ly crashes on odd-length typeless ones.
-  await writeFile(markedPath, markCues(fixRests(xml)));
+  // A master holding several songs: bars renumbered straight through, each
+  // song's start marked after conversion (sections.js).
+  const songs = songSections(xml);
+  if (songs.sections.length) log(`${songs.sections.length} songs in this score: ${songs.sections.map((s) => s.title ?? 'untitled').join(', ')}`);
+  await writeFile(markedPath, markCues(fixRests(songs.xml)));
   const convertedPath = join(workDir, 'converted.ly');
   await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
-  const src = { ...planSong(await readFile(convertedPath, 'utf8'), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false && !opts.readingsOnly, readAs: opts.readAs ?? [] }), swing: readSwing(xml) };
+  const src = { ...planSong(markSections(await readFile(convertedPath, 'utf8'), songs.sections, songs.short, songs.bars), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false && !opts.readingsOnly, readAs: opts.readAs ?? [] }), swing: readSwing(xml) };
   log(`Planned ${src.parts.length} parts${src.swing ? ` (swing ${src.swing.first}:${src.swing.second})` : ''}`);
+  const scoreOnly = src.parts.filter((p) => p.scoreOnly).map((p) => p.name);
+  if (scoreOnly.length) log(`Not band instruments — in the score and audio only, no part: ${scoreOnly.join(', ')}`);
 
   // Render with LilyPond.
   const outDir = join(workDir, 'out');
@@ -539,6 +546,8 @@ export async function renderMusicXml(opts) {
     name: p.name,
     slug: p.slug,
     drums: p.drums,
+    ...(p.partOnly ? { partOnly: true } : {}),
+    ...(p.scoreOnly ? { scoreOnly: true } : {}),
     ...(p.derivedFrom ? { derivedFrom: p.derivedFrom, moved: p.moved ?? [], outOfRange: p.outOfRange ?? 0 } : {}),
     ...(p.transposition ? { transposition: p.transposition } : {}),
   }));
@@ -563,7 +572,7 @@ export async function renderMusicXml(opts) {
   if (audio.mp3) outputs.push(audio.mp3);
   // MIDI tracks after the tempo track, one per staff of the full score in
   // order (derived parts are engraved only): what a practice mix picks from.
-  const staffNames = src.parts.filter((p) => !p.derivedFrom).map((p) => p.name);
+  const staffNames = src.parts.filter((p) => !p.derivedFrom && !p.partOnly).map((p) => p.name);
   const tracks = midiTrackCount(await readFile(midiPath)) === staffNames.length + 1 ? staffNames : null;
 
   const passed = Boolean(checks) && checks.filter((c) => !c.drums).every((c) => c.match >= PASS_THRESHOLD);
