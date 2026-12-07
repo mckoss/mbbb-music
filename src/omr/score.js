@@ -193,13 +193,15 @@ const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
  * transposition OMR doesn't know (it reads written pitch only).
  *
  * @param {string} xml
- * @param {{ id: string, name: string, instrumentSlug?: string|null, key?: string|null }} info
+ * @param {{ id: string, name: string, instrumentSlug?: string|null, key?: string|null, keepLyrics?: boolean }} info
  * @returns {PreppedPart}
  */
 export function prepPart(xml, info) {
-  // OMR "lyrics" on an instrument part are misread text (Solo, rit., chord
+  // Audiveris "lyrics" on an instrument part are misread text (Solo, rit., chord
   // names); drop them so they neither print under the staff nor trip the engraver.
-  const body = (xml.match(/<part(?=[\s>])[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '').replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
+  // copyist's lyrics are kept (`keepLyrics`): cleanLyrics already sorted them.
+  const body0 = xml.match(/<part(?=[\s>])[^>]*>([\s\S]*?)<\/part>/)?.[1] ?? '';
+  const body = info.keepLyrics ? body0 : body0.replace(/<lyric\b[\s\S]*?<\/lyric>/g, '');
   const measures = splitMeasures(body);
   const clef = body.match(/<clef\b[^>]*>\s*<sign>([A-Z]+)<\/sign>/)?.[1] ?? 'G';
   const t = transposeFor(info.instrumentSlug ?? '', info.key ?? null, clef);

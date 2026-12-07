@@ -5,7 +5,7 @@
 // and the \score block around the staves.
 
 import { parseConverted } from './lyparse.js';
-import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
+import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
 import { isTromboneSource, hornName, hornVoice, isAltoSaxSource, trumpetName, trumpetVoice } from './derive.js';
 import { detectInstrument, detectKey, detectPartNumbers, translatePartName } from '../sync/instruments.js';
@@ -187,7 +187,7 @@ export function partSlug(partName, index) {
  * @returns {SongSources}
  */
 export function planSong(converted, parts, opts = {}) {
-  const fixed = cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(converted)))));
+  const fixed = lyricsFix(cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(converted))))));
   const p = parseConverted(fixed);
   if (!p.music) throw new Error('musicxml2ly output has no \\score music');
 
