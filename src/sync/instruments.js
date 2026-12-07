@@ -92,6 +92,8 @@ export function detectInstrument(text) {
     [/\btenors\b(?!\s*drum)/, 'tenor-sax'],
     [/\b(?:caisse claire|grosses? caisses?|tambours? tenor|cymbales?|tambourine)\b/, 'drums'],
     [/\b(?:cor en fa|corno in f|waldhorn)\b/, 'french-horn'],
+    // "Horns 1 & 2 in F", "Horn 1 in F": a horn written in F is the French horn.
+    [/\bhorns?\b(?:\s+\d+(?:\s*(?:&|and)\s*\d+)?)?\s+in f\b/, 'french-horn'],
     [/\bbaryton\b/, 'euphonium'],
   ];
   // Specific canonical names precede shorthand (e.g. Saxophone Baryton).
@@ -226,7 +228,11 @@ const PART_TRAILING = new RegExp(`(?:^|[\\s_-])(${PART_RUN})\\s*$`, 'i');
  * @returns {number[]}
  */
 export function detectPartNumbers(text) {
-  const s = String(text ?? '').replace(/\.[^.]+$/, '').replace(/[\s_-]*\([^)]*\)\s*$/, '');
+  const s = String(text ?? '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\s_-]*\([^)]*\)\s*$/, '')
+    // A key after the numbers ("Clarinets 1 & 2 in Bb") is not part of them.
+    .replace(/[\s_-]+in[\s_-]+[a-g](?:b|♭|#|♯|[\s_-]?flat|[\s_-]?sharp)?\s*$/i, '');
   const group = (s.match(PART_EXPLICIT) || s.match(PART_TRAILING))?.[1];
   if (!group) return [];
   const nums = (group.match(/\d{1,2}/g) || []).map(Number).filter((n) => Number.isInteger(n) && n >= 1);

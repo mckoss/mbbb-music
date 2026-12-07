@@ -180,7 +180,8 @@ export function staves(music) {
     if (end < 0) break;
     const text = music.slice(m.index, end);
     const nameM = text.match(/instrumentName\s*=\s*(?:"((?:[^"\\]|\\.)*)"|\\markup)/);
-    const voices = [...text.matchAll(/\{\s*\\([A-Za-z]+)\s*\}/g)].map((v) => v[1]);
+    // A staff with two voices writes `{ \voiceOne \PartPOneVoiceOne }`.
+    const voices = [...text.matchAll(/\{\s*(?:\\voice(?:One|Two|Three|Four)\s+)?\\([A-Za-z]+)\s*\}/g)].map((v) => v[1]);
     out.push({ kind: /** @type {'Staff'|'DrumStaff'|'RhythmicStaff'} */ (m[1]), text, name: nameM ? (nameM[1] ?? null) : null, voices });
     re.lastIndex = end;
   }

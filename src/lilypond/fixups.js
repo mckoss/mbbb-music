@@ -51,6 +51,46 @@ export function keyNone(ly) {
   return ly.replace(/\\key\s+[a-g](?:is|es)*\s*\\none\b/g, '');
 }
 
+/**
+ * A part written on several staves comes out of musicxml2ly as one
+ * `\new PianoStaff` holding `\context Staff = "1" << … >>`, "2", …; the
+ * generator only knows single staves. Each inner staff becomes a `\new Staff`
+ * of its own under the part's name and sound; planSong names the extra ones.
+ *
+ * @param {string} ly
+ * @returns {string}
+ */
+export function splitPianoStaves(ly) {
+  let out = '';
+  let rest = ly;
+  for (;;) {
+    const m = /\\new\s+(?:PianoStaff|GrandStaff)\b/.exec(rest);
+    if (!m) break;
+    const open = rest.indexOf('<<', m.index);
+    const end = open < 0 ? -1 : matchClose(rest, open, '<<', '>>');
+    if (end < 0) break;
+    const body = rest.slice(open + 2, end - 2);
+    const sets = [...body.matchAll(/\\set\s+(?:PianoStaff|GrandStaff)\.(\w+)\s*=\s*("(?:[^"\\]|\\.)*")/g)].map((s) => `\\set Staff.${s[1]} = ${s[2]}`);
+    const staves = [];
+    let i = 0;
+    for (;;) {
+      const s = /\\context\s+Staff\s*=\s*"[^"]*"\s*<</.exec(body.slice(i));
+      if (!s) break;
+      const sOpen = i + s.index + s[0].length - 2;
+      const sEnd = matchClose(body, sOpen, '<<', '>>');
+      if (sEnd < 0) break;
+      staves.push(body.slice(sOpen, sEnd));
+      i = sEnd;
+    }
+    out += rest.slice(0, m.index);
+    out += staves.length
+      ? staves.map((s) => `\\new Staff\n<<\n${sets.join('\n')}\n\\context Staff ${s}\n>>`).join('\n')
+      : rest.slice(m.index, end);
+    rest = rest.slice(end);
+  }
+  return out + rest;
+}
+
 /** Rule 5. */
 export function layoutBreaks(ly) {
   return ly.replace(/\\(?:pageBreak|break|noPageBreak|noBreak)\b/g, '');

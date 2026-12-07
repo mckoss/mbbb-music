@@ -223,6 +223,25 @@ on-demand one is in the Processing history as kind `reading`. Builds before
 the cache (no `musicxmlSha256`) need a rebuild first. Test against a throwaway data dir (an
 `MBBB_CONFIG_JSON` with its own `dataDir`), never the real library.
 
+**Several songs in one master** (a book of carols; `src/lilypond/sections.js`).
+`songSections` finds each song in the MusicXML — the bar before ends with a
+final barline and the bar restates the time signature — with its title (large
+plain text at or a few bars before it) and pickup, and renumbers the bars
+straight through, because musicxml2ly keys bars by number and has no mid-score
+pickup. `markSections` then marks each song's start in the converted music
+(`\mbbbSong "Title"`, `\partial` for a pickup) and takes musicxml2ly's padding
+out of every short bar (a pickup, a bar a repeat sign splits), finding it by
+counting time back from the voice's next bar mark. `sectionDefs` defines
+`\mbbbSong` per output: Letter runs the songs on with each title on a new line,
+a Lyre card starts a new page for every song (the header repeats on each page),
+and bars count from 1 in each song. A part written on several staves
+(`splitPianoStaves`, `extraStaves` in `musicxml.js`) becomes one part per staff:
+a staff whose notes also sound on the first ("Trumpets 1 & 2" with a hidden staff
+per player) is that player's own part (`partOnly`: engraved, left out of the
+score and audio). Orchestral instruments nobody in the band plays (`NOT_IN_BAND`
+in `generate.js`: strings, oboe, bassoon, bass clarinet, timpani) are
+`scoreOnly`: in the full score and audio, no part of their own.
+
 A rebuild replaces the song's previous LilyPond output (one copy per generated
 file; no generation history). Files a generated part masks — the band's own
 Drive PDFs, or MuseScore-built parts — are never dropped: players see them in

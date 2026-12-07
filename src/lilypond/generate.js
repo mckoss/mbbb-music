@@ -5,11 +5,12 @@
 // and the \score block around the staves.
 
 import { parseConverted } from './lyparse.js';
-import { keyNone, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
+import { keyNone, splitPianoStaves, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
 import { isTromboneSource, hornName, hornVoice, READ_AS, pickOctave, pitchMidi, readAsVoice, soundingPitch } from './derive.js';
 import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectKey, detectPartNumbers, instrumentLabel, translatePartName } from '../sync/instruments.js';
 import { FORMATS } from '../scores/formats.js';
+import { sectionDefs } from './sections.js';
 
 export const LILYPOND_VERSION = '2.24.3';
 
@@ -154,9 +155,13 @@ function headerFields(header) {
  */
 export function partSlug(partName, index) {
   const name = translatePartName(partName || '');
-  const inst = detectInstrument(name);
+  // A bass clarinet is not the band's clarinet part: named so the catalog
+  // files it as an extra part instead of a second clarinet chart.
+  const bassClarinet = /\bbass\s+clarinet/i.test(name);
+  const inst = bassClarinet ? null : detectInstrument(name);
   const bits = [];
-  if (!inst) bits.push(slugify(name) || `part${index + 1}`);
+  if (bassClarinet) bits.push('bass-cl');
+  else if (!inst) bits.push(slugify(name) || `part${index + 1}`);
   else if (inst.slug === 'drums') bits.push('drums', slugify(name.replace(/\bdrums?\b/gi, '').trim()) || `part${index + 1}`);
   else bits.push(inst.slug);
   const key = inst ? detectKey(name) : null;
@@ -167,11 +172,19 @@ export function partSlug(partName, index) {
 }
 
 /**
+ * Orchestral instruments nobody in the band plays: they stay in the full score
+ * and the audio, but no part is engraved for them.
+ */
+export const NOT_IN_BAND = /\b(?:violins?|violas?|(?:violon)?cell(?:o|os|i)|contrabass(?:es)?|double\s+bass(?:es)?|string\s+bass|oboes?|english\s+horn|bassoons?|bass\s+clarinets?|harp|timpani)\b/i;
+
+/**
  * @typedef {Object} PartPlan
  * @property {string} name   Display name of the part (from the score).
  * @property {string} slug   Unique filename slug.
  * @property {string} staff  The fixed-up `\new Staff …` / `\new DrumStaff …` text.
  * @property {boolean} drums
+ * @property {boolean} [scoreOnly]  Not a band instrument (NOT_IN_BAND): in the score and audio, no part of its own.
+ * @property {boolean} [partOnly]  A player's own line of a shared staff: engraved as a part, left out of the score and audio.
  * @property {string} [derivedFrom]  Source part name of a derived (alto horn) part.
  * @property {Array<{ from: number, to: number, octaves: number }>} [moved]  Phrases range-fitted by octave.
  * @property {number} [outOfRange]  Notes still outside the target range.
@@ -193,6 +206,21 @@ export function partSlug(partName, index) {
  */
 
 /**
+ * The name of a part's extra staff. A pair's extracts take the players'
+ * numbers ("Trumpets 1 & 2 in Bb" → "Trumpet 1 in Bb", "Trumpet 2 in Bb");
+ * any other staff is "<part> (staff n)".
+ *
+ * @param {string} base  The part's name.
+ * @param {number} nth   The staff's place in the part (2 = second).
+ * @param {Array<{ extract: boolean }>} extras  The part's staves after the first.
+ */
+export function extraStaffName(base, nth, extras) {
+  const pair = String(base).match(/^(.*?)(s?)\s+1\s*(?:&|and|\+|,)\s*2\b(.*)$/i);
+  if (pair && extras.length === 2 && extras.every((e) => e.extract)) return `${pair[1]} ${nth - 1}${pair[3]}`.trim();
+  return `${base} (staff ${nth})`;
+}
+
+/**
  * Apply the fixup rules to a musicxml2ly conversion and plan its outputs.
  *
  * @param {string} converted         musicxml2ly output (run with --absolute).
@@ -206,7 +234,8 @@ export function partSlug(partName, index) {
  * @returns {SongSources}
  */
 export function planSong(converted, parts, opts = {}) {
-  const fixed = lyricsFix(cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(converted))))));
+  // MuseScore escapes "&" twice in names; musicxml2ly leaves "&amp;" in the staff names.
+  const fixed = lyricsFix(cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(splitPianoStaves(converted.replace(/&amp;/g, '&'))))))));
   const p = parseConverted(fixed);
   if (!p.music) throw new Error('musicxml2ly output has no \\score music');
 
@@ -223,20 +252,27 @@ export function planSong(converted, parts, opts = {}) {
 
   const used = new Map();
   let fullMusic = p.music;
+  // A part on several staves (splitPianoStaves): the first is the part; the
+  // rest are named after it, and a per-player extract stays out of the score.
+  const stavesOfPart = new Map();
   const plans = p.staves.map((s, i) => {
     const part = s.voices.length ? partOfVar(s.voices[0]) : null;
     const drums = Boolean(part?.unpitched) || s.kind !== 'Staff';
+    const nth = part ? (stavesOfPart.get(part) ?? 0) + 1 : 1;
+    if (part) stavesOfPart.set(part, nth);
+    const extra = nth > 1 ? (part?.extraStaves?.[nth - 2] ?? { staff: nth, extract: false }) : null;
     // The MusicXML part name keeps accidentals ("Clarinet in Bb") that
     // musicxml2ly's staff label drops ("Clarinet in B"), so it wins.
-    const name = part?.name || s.name || `Part ${i + 1}`;
+    const base = part?.name || s.name || `Part ${i + 1}`;
+    const name = extra ? extraStaffName(base, nth, part?.extraStaves ?? []) : base;
     let staff = drums ? drumStaff(s.text, { oneLine: part?.staffLines === 1 || s.kind === 'RhythmicStaff' }) : setMidiSound(s.text, name);
     staff = setInstrumentName(staff, name);
-    fullMusic = fullMusic.replace(s.text, staff);
+    fullMusic = fullMusic.replace(s.text, extra?.extract ? '' : staff);
     let slug = partSlug(name, i);
     const n = (used.get(slug) ?? 0) + 1;
     used.set(slug, n);
     if (n > 1) slug = `${slug}-${n}`;
-    return { name, slug, staff, drums };
+    return { name, slug, staff, drums, ...(extra?.extract ? { partOnly: true } : {}), ...(NOT_IN_BAND.test(name) ? { scoreOnly: true } : {}) };
   });
 
   // Parts derived from others (derive.js): alto horn from trombone, when the
@@ -341,8 +377,14 @@ function headerBlock(title, fields, extra = {}) {
   return `\\header {\n${lines.join('\n')}\n}`;
 }
 
-function preamble(staffSize) {
-  return `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"\n#(set-global-staff-size ${staffSize})\n${CUE_LAYOUT_DEF}`;
+/**
+ * @param {number} staffSize
+ * @param {string} [music]  The music the file holds: a multi-song score (sections.js) needs its song marks defined.
+ * @param {'letter'|'lyre'} [kind]
+ */
+function preamble(staffSize, music = '', kind = 'letter') {
+  const songs = /\\mbbbSong/.test(music) ? `\n${sectionDefs(kind)}` : '';
+  return `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"\n#(set-global-staff-size ${staffSize})\n${CUE_LAYOUT_DEF}${songs}`;
 }
 
 /**
@@ -354,7 +396,7 @@ function preamble(staffSize) {
 export function fullScoreLy(src, title) {
   const size = scoreStaffSize(src.parts.length);
   return [
-    preamble(size),
+    preamble(size, src.music),
     headerBlock(title, src.header),
     `\\paper {\n  ${[...LY_FORMATS.letter.paper, ...NO_TITLES].join('\n  ')}\n}`,
     src.music,
@@ -392,7 +434,7 @@ export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].
   const fmt = LY_FORMATS[format];
   const music = musicFor(src, part.staff);
   return [
-    preamble(staffSize),
+    preamble(staffSize, music, format === 'lyre' ? 'lyre' : 'letter'),
     headerBlock(title, fmt.compactTitle ? {} : src.header, { instrument: part.name }),
     `\\paper {\n  ${[...fmt.paper, ...NO_TITLES].join('\n  ')}\n}`,
     music,
@@ -429,7 +471,7 @@ export function midiLy(src) {
   // articulation, so the band MP3 swings like MuseScore's playback.
   const swing = src.swing ? `\\applySwing ${src.swing.unit} #'(${src.swing.first} ${src.swing.second}) ` : '';
   return [
-    `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"${src.swing ? '\n\\include "swing.ly"' : ''}\n${CUE_MIDI_DEF}`,
+    `\\version "${LILYPOND_VERSION}"\n\\include "articulate.ly"${src.swing ? '\n\\include "swing.ly"' : ''}\n${CUE_MIDI_DEF}${/\\mbbbSong/.test(src.music) ? `\n${sectionDefs('midi')}` : ''}`,
     src.music,
     `\\score {\n  \\articulate ${swing}\\unfoldRepeats ${src.fullMusic}\n  \\midi {\n    ${src.tempo ?? ''}\n    \\context { \\Score midiChannelMapping = #'instrument }\n  }\n}`,
   ].join('\n\n');
