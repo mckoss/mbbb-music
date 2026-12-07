@@ -9,6 +9,7 @@
     ['lilypond', 'LilyPond builds'],
     ['ai', 'AI builds'],
     ['mix', 'Practice mixes'],
+    ['reading', '“Read as” parts'],
     ['origins', 'Origins'],
   ] as const;
   let show = $state<(typeof FILTERS)[number][0]>('all');
@@ -17,7 +18,7 @@
   );
   const duration = (s: number | null) => (s == null ? '' : s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
   const STATUS: Record<string, string> = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted', stopped: 'Stopped' };
-  const CATEGORY: Record<string, string> = { drive: 'Drive copy', lilypond: 'LilyPond', origins: 'Origins', mix: 'Practice mix' };
+  const CATEGORY: Record<string, string> = { drive: 'Drive copy', lilypond: 'LilyPond', origins: 'Origins', mix: 'Practice mix', reading: 'Read as' };
 </script>
 
 <svelte:head><title>Processing History · MBBB Music</title></svelte:head>

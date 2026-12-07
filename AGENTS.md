@@ -202,12 +202,25 @@ Removing a build brings those back. Recordings are never masked: players can
 always pick the band's own MP3s, the MuseScore-built mix and the LilyPond mix
 (which leads the list). Builds also engrave **derived parts**
 (`src/lilypond/derive.js`): an E♭ alto horn part from each trombone when the
-song has no horn part of its own (a real `alto-horn` part), and a B♭ trumpet
-reading of each alto sax part. The trumpet reading is a *transposition*, not
-a part: its output carries `transposition: { from, to, partNumber }`, the
-catalog files it under `tune.transpositions` (never `parts`), and the score
-overlay offers it as "Read as" (`?as=trumpet`; `transpositionsFor` in
-`src/lib/resolve.ts`) in Score, Practice and Perform. Test against a throwaway data dir (an
+song has no horn part of its own (a real `alto-horn` part). **"Read as"
+transpositions** are made on demand, not at build time: any signed-in member
+viewing a part of a song with a LilyPond build can pick another instrument in
+the score overlay's "Read as" list, and the server
+(`src/lib/server/read-as.ts`, `/api/read-as`) re-engraves that part from the
+build's stored MusicXML — no AI — with `renderMusicXml({ readingsOnly, readAs })`.
+`READ_AS` in `derive.js` gives each instrument's sounding pitch, clef and
+written range; `pickOctave` chooses the whole-part octave (fewest notes out of
+range, then the smallest move) and `rangeFit` may move single phrases. The
+overlay's Octave ↑/↓ buttons re-engrave it a whole octave off that best fit
+(`octave` in the transposition; no phrase moves). A reading is a
+*transposition*, not a part: its output carries
+`transposition: { from, to, partNumber, octave? }`, joins the song's outputs in
+`state.json` (`addReadings`), the catalog files it under `tune.transpositions`
+(never `parts`), and the overlay shows it with `?as=<instrument>`
+(`transpositionsFor` in `src/lib/resolve.ts`) in Score, Practice and Perform.
+A rebuild engraves the readings the song already had (`readingsOf`); each
+on-demand one is in the Processing history as kind `reading`. Builds before
+the cache (no `musicxmlSha256`) need a rebuild first. Test against a throwaway data dir (an
 `MBBB_CONFIG_JSON` with its own `dataDir`), never the real library.
 
 A rebuild replaces the song's previous LilyPond output (one copy per generated

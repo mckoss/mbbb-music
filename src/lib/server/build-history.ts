@@ -36,8 +36,8 @@ export interface BuildHistoryEntry {
   /** Song slug (builds); '' for library-wide runs. */
   slug: string;
   title: string;
-  /** mscz / pdf: LilyPond builds; drive-sync: copy from Drive; origins: Recover Origins; mix: a practice mix. */
-  kind: 'mscz' | 'pdf' | 'drive-sync' | 'origins' | 'mix';
+  /** mscz / pdf: LilyPond builds; drive-sync: copy from Drive; origins: Recover Origins; mix: a practice mix; reading: a "read as" transposition a player asked for. */
+  kind: 'mscz' | 'pdf' | 'drive-sync' | 'origins' | 'mix' | 'reading';
   ai: boolean;
   requestedBy: string | null;
   queuedAt: number;
@@ -126,10 +126,11 @@ export function getHistoryEntry(id: string): BuildHistoryEntry | null {
 }
 
 /**
- * A run outside the build queue (Drive sync, Recover Origins, a practice mix):
+ * A run outside the build queue (Drive sync, Recover Origins, a practice mix,
+ * a "read as" transposition):
  * record its start; call the result when it ends.
  */
-export function trackRun(kind: 'drive-sync' | 'origins' | 'mix', title: string, by: string | null, slug = '') {
+export function trackRun(kind: 'drive-sync' | 'origins' | 'mix' | 'reading', title: string, by: string | null, slug = '') {
   const id = randomUUID();
   const startedAt = Date.now();
   saveBuildHistory({

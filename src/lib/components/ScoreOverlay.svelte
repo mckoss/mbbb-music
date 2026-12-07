@@ -1,7 +1,9 @@
 <script lang="ts">
   import { browser } from '$app/environment';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
+  import { writeFetch } from '$lib/client-version';
+  import type { ReadAsInfo } from '$lib/read-as';
   import { instrumentSlug, printFormat, type PrintFormat } from '$lib/stores';
   import type { Catalog } from '$lib/types';
   import { viewableDocs, partsForFormat, transpositionsFor } from '$lib/resolve';
@@ -94,6 +96,68 @@
   // The PDF actually on screen: the transposition when one is chosen.
   const shownSha = $derived(readAs?.sha256 ?? current?.sha ?? '');
   const readAsLabel = $derived(readAs ? `for ${instName(readAs.to)}${readAs.draft ? ' (draft)' : ''}` : '');
+
+  // What else this part could be read as: any other instrument, engraved by
+  // the server the first time someone asks (then kept for everyone).
+  let readAsInfo = $state<ReadAsInfo>({ targets: [], why: null });
+  const readAsKey = $derived(
+    open && tune && currentPart?.instrumentSlug ? `${tune.slug}|${currentPart.instrumentSlug}|${currentPart.partNumber ?? ''}` : ''
+  );
+  $effect(() => {
+    const key = readAsKey;
+    readAsInfo = { targets: [], why: null };
+    if (!browser || !key) return;
+    const [slug, from, partNumber] = key.split('|');
+    let live = true;
+    fetch(`/api/read-as?slug=${encodeURIComponent(slug)}&from=${encodeURIComponent(from)}&partNumber=${partNumber}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => live && d && (readAsInfo = d))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
+  // Instruments not made yet for this part.
+  const readAsToMake = $derived(readAsInfo.targets.filter((x) => !readAsOptions.some((o) => o.to === x.to)));
+  const hasReadAs = $derived(readAsOptions.length > 0 || readAsToMake.length > 0);
+  let making = $state('');
+  let readAsError = $state('');
+  const makingLabel = $derived(readAsInfo.targets.find((x) => x.to === making)?.label ?? instName(making));
+
+  /** Ask the server to engrave this part for `to` (octave: shift from the best fit), then show it. */
+  async function makeReading(to: string, octave = 0) {
+    if (!tune || !currentPart || making) return;
+    making = to;
+    readAsError = '';
+    try {
+      const res = await writeFetch('/api/read-as', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          slug: tune.slug,
+          from: currentPart.instrumentSlug,
+          partNumber: currentPart.partNumber ?? null,
+          to,
+          octave,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        })
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || 'The server could not make it.');
+      await invalidateAll();
+      setReadAs(to);
+    } catch (err) {
+      readAsError = `Could not make this part for ${makingLabel}: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      making = '';
+    }
+  }
+
+  function chooseReadAs(value: string) {
+    readAsError = '';
+    if (value.startsWith('make:')) void makeReading(value.slice(5));
+    else setReadAs(value);
+  }
+  const readAsValue = $derived(making && !readAsOptions.some((o) => o.to === making) ? `make:${making}` : (readAs?.to ?? ''));
 
   function setReadAs(to: string) {
     const p = new URLSearchParams(page.url.search);
@@ -272,12 +336,19 @@
           {practicePart}
           onPartChange={setPart}
         />
-        {#if readAsOptions.length}
-          <select class="read-as-mini" value={readAs?.to ?? ''} onchange={(e) => setReadAs(e.currentTarget.value)} aria-label="Read as">
+        {#if hasReadAs}
+          <select class="read-as-mini" value={readAsValue} disabled={Boolean(making)} onchange={(e) => chooseReadAs(e.currentTarget.value)} aria-label="Read as">
             <option value="">As written</option>
             {#each readAsOptions as x (x.sha256)}
               <option value={x.to}>For {instName(x.to)}{x.draft ? ' (draft)' : ''}</option>
             {/each}
+            {#if readAsToMake.length}
+              <optgroup label="Make for another instrument">
+                {#each readAsToMake as x (x.to)}
+                  <option value={`make:${x.to}`}>For {x.label}</option>
+                {/each}
+              </optgroup>
+            {/if}
           </select>
         {/if}
       </div>
@@ -346,16 +417,34 @@
             </select>
           </label>
         {/if}
-        {#if readAsOptions.length}
+        {#if hasReadAs}
           <label class="fmt">
             <span class="eyebrow">Read as</span>
-            <select value={readAs?.to ?? ''} onchange={(e) => setReadAs(e.currentTarget.value)}>
+            <select value={readAsValue} disabled={Boolean(making)} onchange={(e) => chooseReadAs(e.currentTarget.value)}>
               <option value="">As written ({instLabel})</option>
               {#each readAsOptions as x (x.sha256)}
                 <option value={x.to}>For {instName(x.to)}{x.draft ? ' (draft)' : ''}</option>
               {/each}
+              {#if readAsToMake.length}
+                <optgroup label="Make for another instrument (about 20 seconds)">
+                  {#each readAsToMake as x (x.to)}
+                    <option value={`make:${x.to}`}>For {x.label}</option>
+                  {/each}
+                </optgroup>
+              {/if}
             </select>
           </label>
+          {#if readAs}
+            <!-- The server picks the octave that fits the instrument's range;
+                 a player who disagrees moves the whole part. -->
+            <div class="octave" role="group" aria-label="Octave of this transposition">
+              <button type="button" disabled={Boolean(making) || (readAs.octave ?? 0) <= -2} onclick={() => makeReading(readAs.to, (readAs.octave ?? 0) - 1)} title="Engrave this transposition an octave lower">Octave ↓</button>
+              <button type="button" disabled={Boolean(making) || (readAs.octave ?? 0) >= 2} onclick={() => makeReading(readAs.to, (readAs.octave ?? 0) + 1)} title="Engrave this transposition an octave higher">Octave ↑</button>
+              {#if readAs.octave}
+                <button type="button" disabled={Boolean(making)} onclick={() => makeReading(readAs.to, 0)} title="Back to the octave that best fits the instrument’s range">Best fit</button>
+              {/if}
+            </div>
+          {/if}
         {/if}
         <label class="fmt">
           <span class="eyebrow">Format</span>
@@ -410,6 +499,17 @@
 
     <div class="stage">
       {#if current}
+        {#if making}
+          <p class="draft-note" role="status">
+            Engraving this part for {makingLabel}… about 20 seconds. It is made once, then kept for everyone.
+          </p>
+        {:else if readAsError}
+          <p class="draft-note" role="alert">{readAsError}</p>
+        {:else if readAs?.octave && isScore}
+          <p class="draft-note">
+            Moved {Math.abs(readAs.octave)} octave{Math.abs(readAs.octave) === 1 ? '' : 's'} {readAs.octave > 0 ? 'up' : 'down'} from the best fit for {instName(readAs.to)}; some notes may be outside its usual range.
+          </p>
+        {/if}
         {#if readAs?.draft && isScore}
           <p class="draft-note">
             Draft: this transposition was read from the band’s PDF by machine. Check it against the part as written.
@@ -840,6 +940,25 @@
     border-color: #d4a017;
   }
 
+  .octave {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+  }
+  .octave button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line, #c9c2b4);
+    border-radius: 8px;
+    background: var(--panel, #fff);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .octave button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
   .read-as-mini {
     flex: none;
     max-width: 11rem;

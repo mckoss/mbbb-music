@@ -14,7 +14,7 @@ import { formatPacificDateTime } from '$lib/time';
 
 export interface HistoryRow {
   key: string;
-  category: 'drive' | 'lilypond' | 'origins' | 'mix';
+  category: 'drive' | 'lilypond' | 'origins' | 'mix' | 'reading';
   at: number;
   when: string;
   seconds: number | null;
@@ -83,6 +83,24 @@ export async function load({ locals }) {
         by: who(e.requestedBy),
         title: e.title,
         what: 'Rendered a practice mix from the song’s band MIDI (made once, then kept)',
+        detail: '',
+        status: e.status,
+        error: e.error,
+        href: e.status === 'done' ? `/admin/history/${encodeURIComponent(e.id)}` : null,
+        ai: null,
+        note: null,
+        reused: [],
+      });
+    } else if (e.kind === 'reading') {
+      rows.push({
+        key: `r-${e.id}`,
+        category: 'reading',
+        at,
+        when: when(at),
+        seconds: secs(e.startedAt, e.finishedAt),
+        by: who(e.requestedBy),
+        title: e.title,
+        what: 'Engraved a part for another instrument from the song’s LilyPond build (a player asked; made once, then kept)',
         detail: '',
         status: e.status,
         error: e.error,

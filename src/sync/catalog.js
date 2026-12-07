@@ -521,7 +521,7 @@ function dedupeParts(parts, pri) {
  * @property {CatalogPart[]} parts        Per-instrument PDF parts.
  * @property {CatalogPart[]} hiddenParts  Admin-hidden instrument associations.
  * @property {CatalogAsset[]} unclassified Shared charts needing notation review.
- * @property {Array<CatalogAsset & { from: string, to: string, partNumber: number|null, format: string, draft?: boolean }>} transpositions
+ * @property {Array<CatalogAsset & { from: string, to: string, partNumber: number|null, format: string, octave?: number, draft?: boolean }>} transpositions
  *   Another instrument's part transposed for reading (e.g. alto sax read on
  *   trumpet), offered beside its source part, never as a part.
  * @property {CatalogPart[]} draftParts   Parts engraved from an OMR draft (admin
@@ -858,13 +858,14 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
     // Another instrument's part transposed for reading (an app build): offered
     // beside its source part as a "read as" option, never as a part itself.
     if (at === 'pdf' && e.transposition) {
-      const { from, to, partNumber, format } = e.transposition;
+      const { from, to, partNumber, format, octave } = e.transposition;
       song.transpositions.push({
         ...asset,
         from,
         to,
         partNumber: partNumber ?? null,
         format: format || 'letter',
+        ...(octave ? { octave } : {}),
         ...(e.sourceFolderLabel === 'lilypond-omr' ? { draft: true } : {}),
       });
       return;
