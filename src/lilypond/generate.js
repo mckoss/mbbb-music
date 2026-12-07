@@ -293,8 +293,24 @@ export function fullScoreLy(src, title) {
     headerBlock(title, src.header),
     `\\paper {\n  ${[...LY_FORMATS.letter.paper, ...NO_TITLES].join('\n  ')}\n}`,
     src.music,
-    `\\score {\n  ${src.fullMusic}\n  \\layout {\n    \\context { \\Staff \\RemoveEmptyStaves }\n    \\context { \\DrumStaff \\RemoveEmptyStaves }\n  }\n}`,
+    `\\score {\n  ${src.fullMusic}\n  \\layout {${spacingFor(src.music)}\n    \\context { \\Staff \\RemoveEmptyStaves }\n    \\context { \\DrumStaff \\RemoveEmptyStaves }\n  }\n}`,
   ].join('\n\n');
+}
+
+/**
+ * Horizontal spacing. LilyPond spaces every note relative to the music's most
+ * common shortest note, so a song full of 16ths spreads its plain eighth-note
+ * bars over whole lines (Hell's opening ran 3 bars a line, 3 pages long). For
+ * music with 16ths or shorter, eighths are taken as the base instead: about
+ * the bars per line of a hand-engraved part. Slower music keeps LilyPond's own,
+ * and so does the Lyre card, whose short lines would crowd.
+ *
+ * @param {string} music  the LilyPond music the score uses
+ * @returns {string}  a \layout context line, or ''
+ */
+export function spacingFor(music) {
+  if (!/(?:^|[\s{(~\]])(?:[a-g](?:is|es)*[',]*|r|s)(?:16|32|64)(?![0-9])/.test(music)) return '';
+  return '\n    \\context { \\Score \\override SpacingSpanner.common-shortest-duration = #(ly:make-moment 1/8) }';
 }
 
 /**
@@ -308,14 +324,15 @@ export function fullScoreLy(src, title) {
  */
 export function partLy(src, part, title, format) {
   const fmt = LY_FORMATS[format];
+  const music = musicFor(src, part.staff);
   return [
     preamble(fmt.staffSize),
     headerBlock(title, fmt.compactTitle ? {} : src.header, { instrument: part.name }),
     `\\paper {\n  ${[...fmt.paper, ...NO_TITLES].join('\n  ')}\n}`,
-    musicFor(src, part.staff),
+    music,
     // Multi-bar rests always as the modern thick bar with a number (LilyPond
     // otherwise draws old "church rest" blocks for up to 10 bars).
-    `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n  }\n}`,
+    `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0${format === 'letter' ? spacingFor(music) : ''}\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 }\n  }\n}`,
   ].join('\n\n');
 }
 

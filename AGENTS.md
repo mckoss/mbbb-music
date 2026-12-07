@@ -175,7 +175,9 @@ lyrics: `lyricsFix` sets `includeGraceNotes` so words after a grace note land
 on the right note, and drops the "1." verse label and hyphens running into
 rests), and
 `generate.js` writes one LilyPond source per output: full score (Letter), each
-part in Letter and Lyre, and a MIDI score (repeats unfolded, one channel per
+part in Letter and Lyre (Letter parts and the score of music with 16ths
+are spaced on an eighth-note base, `spacingFor`, so plain bars don't spread
+three to a line), and a MIDI score (repeats unfolded, one channel per
 instrument) that fluidsynth + lame render to `<song>-band.mp3`. musicxml2ly
 drops the MusicXML's MIDI program, so `setMidiSound` (`MIDI_SOUND` in
 `generate.js`) gives every pitched staff its General MIDI instrument and stereo
