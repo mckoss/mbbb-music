@@ -7,6 +7,7 @@ test('the app nav links to the main sections', async ({ page }) => {
   const nav = page.locator('nav.tabs');
   await expect(nav.getByRole('link', { name: 'Collection' })).toHaveAttribute('href', '/');
   await expect(nav.getByRole('link', { name: 'Gig Packets' })).toHaveAttribute('href', '/gigs');
+  await expect(nav.getByRole('link', { name: 'Print' })).toHaveAttribute('href', '/print');
   await expect(nav.getByRole('link', { name: 'Members' })).toHaveAttribute('href', '/members');
 });
 

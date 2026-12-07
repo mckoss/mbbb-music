@@ -4,7 +4,7 @@ const PUBLIC_ROUTES = new Set([
   '/', '/activity', '/corrections', '/extras', '/gigs', '/library-status',
   '/library-status/files', '/library-status/generated-scores',
   '/library-status/parts', '/login', '/members', '/offline', '/pending',
-  '/profile', '/shows'
+  '/print', '/profile', '/shows'
 ]);
 
 export function analyticsPath(pathname: string): string {

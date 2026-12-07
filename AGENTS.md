@@ -137,6 +137,14 @@ app has no copy (Google Form, over 100 MB, unreadable shortcut) — as a
 link-only Extra Files entry (`linkOnlyExtra` in `src/sync/catalog.js`). Only OS
 junk, folders, and archived files are exempt.
 
+**Print** (`/print`, any signed-in member): tick songs from the library (search
+and status chips, as on the Collection), pick an instrument and Letter or Lyre,
+and download them as one PDF in title order. `libraryCharts` in
+`src/lib/server/packet.ts` resolves each song exactly as a gig packet does
+(`packetCharts`), and `/print/packet` (a POST, since the song list can be long;
+it changes nothing) merges them with `buildPacketPdf`. A song with no part for
+the instrument is left out unless the member ticks "print the full score".
+
 If a future app is added, update this file with the new install, run, test, and
 deploy commands before assuming another agent will know them.
 

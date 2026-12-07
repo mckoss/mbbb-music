@@ -401,6 +401,7 @@
     <a href="/" class:active={path === '/'}>Collection</a>
     <a href="/extras" class:active={path.startsWith('/extras')}>Extra Files</a>
     <a href="/gigs" class:active={path.startsWith('/gigs')}>Gig Packets</a>
+    <a href="/print" class:active={path.startsWith('/print')}>Print</a>
     <a href="/offline" class:active={path.startsWith('/offline')}>Offline</a>
     <a href="/library-status" class:active={path.startsWith('/library-status')}>Library Status</a>
     <a href="/members" class:active={path === '/members' || path.startsWith('/members/')}>Members</a>

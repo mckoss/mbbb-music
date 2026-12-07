@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { PDFDocument } from 'pdf-lib';
 
-import { buildPacketPdf, lyreFitPlacement, packetCharts, shouldLyreFitPage } from '../src/lib/server/packet.ts';
+import { buildPacketPdf, libraryCharts, lyreFitPlacement, packetCharts, shouldLyreFitPage } from '../src/lib/server/packet.ts';
 
 const IN = 72;
 const LYRE_W = 7 * IN;
@@ -594,4 +594,21 @@ test('packetCharts: generated-source Lyre carrier pages are not downscaled by pa
   assert.equal(chart.generated, true);
   assert.equal(chart.lyreFit, false);
   assert.equal(shouldLyreFitPage(chart, PAGE_W, PAGE_H, true), false);
+});
+
+test('libraryCharts: chosen songs in order; a song with no part prints its score only when asked', () => {
+  const part = (sha) => ({ sha256: sha, instrumentSlug: 'trumpet', instrument: 'Trumpet', key: 'bflat', partNumber: null, format: 'letter', originalName: `${sha}.pdf`, source: null });
+  const tune = (slug, parts, scores = []) => ({ slug, title: slug, parts, scores, audio: [] });
+  const catalog = {
+    tunes: [
+      tune('a', [part('a-tpt')]),
+      tune('b', [], [{ sha256: 'b-score', originalName: 'b score.pdf', source: null }]),
+      tune('c', [part('c-tpt')]),
+      tune('d', []),
+    ],
+  };
+  const shas = (charts) => charts.map((c) => c.sha);
+  assert.deepEqual(shas(libraryCharts(catalog, ['c', 'b', 'a', 'd', 'c', 'missing'], 'trumpet', 'letter')), ['c-tpt', 'a-tpt']);
+  assert.deepEqual(shas(libraryCharts(catalog, ['c', 'b', 'a'], 'trumpet', 'letter', { scores: true })), ['c-tpt', 'b-score', 'a-tpt']);
+  assert.deepEqual(libraryCharts(catalog, ['d'], 'trumpet', 'letter', { scores: true }), []);
 });
