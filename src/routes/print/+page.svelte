@@ -8,9 +8,10 @@
   import { defaultStatuses, filterTunes, hiddenStatusMatches } from '$lib/tune-filters';
   import { writeFetch } from '$lib/client-version';
   import TuneFilters from '$lib/components/TuneFilters.svelte';
+  import { byTitle } from '$lib/tune-order';
 
   const catalog = $derived(page.data.catalog as Catalog);
-  const tunes = $derived([...(catalog.tunes ?? [])].sort((a, b) => a.title.localeCompare(b.title)));
+  const tunes = $derived([...(catalog.tunes ?? [])].sort(byTitle));
 
   // The page's own pickers: they start from the header's choice and never change it.
   let pickInstrument = $state<string | null>(null);
