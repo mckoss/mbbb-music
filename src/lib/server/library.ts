@@ -15,6 +15,7 @@ import { msczFacts } from './tempo.js';
 import { catalogEntries as lilypondEntries, stateMtimeMs as lilypondMtimeMs } from './lilypond-store.js';
 import { LILYPOND_SOURCE, LILYPOND_OMR_SOURCE } from '../../lilypond/catalog-entries.js';
 import { DEFAULT_STATUS } from '$lib/song-status';
+import { byTitle } from '$lib/tune-order';
 
 export interface AssetMeta {
   assetType: string;
@@ -140,6 +141,8 @@ function load(): Loaded {
       status: statuses[t.slug] ?? DEFAULT_STATUS,
     };
   });
+  // Sorted by the title players see, after renames (the sync sorts by slug).
+  tunes.sort(byTitle);
   const catalog: ServerCatalog = { ...built, tunes, sourceUrls };
 
   // Index every live blob's type/name so the blob endpoint can set the right
