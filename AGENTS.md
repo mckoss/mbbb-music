@@ -253,6 +253,13 @@ score and audio). Orchestral instruments nobody in the band plays (`NOT_IN_BAND`
 in `generate.js`: strings, oboe, bassoon, bass clarinet, timpani) are
 `scoreOnly`: in the full score and audio, no part of their own.
 
+**Tempo and rehearsal marks in every part** (`src/lilypond/system-marks.js`).
+MuseScore writes them on one staff only, so musicxml2ly puts each `\tempo` /
+`\mark` in that instrument's music. `marksFor` gives each part a silent copy of
+every voice holding a mark the part lacks, in a `Devnull` context beside its
+staff (`partLy`): the notes print nothing, the score-wide marks print over the
+part. Marks the part already has, and duplicates across voices, are left out.
+
 A rebuild replaces the song's previous LilyPond output (one copy per generated
 file; no generation history). Files a generated part masks — the band's own
 Drive PDFs, or MuseScore-built parts — are never dropped: players see them in
