@@ -7,4 +7,10 @@ export interface ReadAsInfo {
   targets: { to: string; label: string }[];
   /** Why there are none, in words, when the song or part can't be transposed. */
   why: string | null;
+  /**
+   * The build part the transpositions are made from, when it is not the part
+   * shown: a derived part (an alto horn part made from a trombone) is read
+   * from its source part.
+   */
+  source?: { from: string; partNumber: number | null } | null;
 }

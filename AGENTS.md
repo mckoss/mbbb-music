@@ -220,7 +220,11 @@ build's stored MusicXML — no AI — with `renderMusicXml({ readingsOnly, readA
 written range; `pickOctave` chooses the whole-part octave (fewest notes out of
 range, then the smallest move) and `rangeFit` may move single phrases. The
 overlay's Octave ↑/↓ buttons re-engrave it a whole octave off that best fit
-(`octave` in the transposition; no phrase moves). A reading is a
+(`octave` in the transposition; no phrase moves). **Re-engrave** makes the chosen one
+again from the song's current build. A derived part (an alto horn part made
+from a trombone) is read from its source part (`source` in `readAsTargets`,
+`src/lib/server/read-as-targets.ts`); a part that can't be read as anything
+still shows the list, disabled, with the reason. A reading is a
 *transposition*, not a part: its output carries
 `transposition: { from, to, partNumber, octave? }`, joins the song's outputs in
 `state.json` (`addReadings`), the catalog files it under `tune.transpositions`
