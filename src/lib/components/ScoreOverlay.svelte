@@ -91,15 +91,19 @@
   // part for a trumpet player filling in). Kept out of the Part picker so it
   // doesn't fill up with translations; ?as=<instrument> picks one.
   const currentPart = $derived(currentIsPart ? (parts.find((p) => p.sha256 === current?.sha) ?? null) : null);
-  const readAsOptions = $derived(tune ? transpositionsFor(tune, currentPart, format) : []);
+  // What else this part could be read as: any other instrument, engraved by
+  // the server the first time someone asks (then kept for everyone). A derived
+  // part (alto horn made from trombone) is read from its source part.
+  let readAsInfo = $state<ReadAsInfo>({ targets: [], why: null });
+  const readAsFrom = $derived(currentPart && readAsInfo.source ? { instrumentSlug: readAsInfo.source.from, partNumber: readAsInfo.source.partNumber } : currentPart);
+  const readAsOptions = $derived(
+    tune ? transpositionsFor(tune, readAsFrom, format).filter((x) => x.to !== currentPart?.instrumentSlug) : []
+  );
   const readAs = $derived(readAsOptions.find((x) => x.to === params.get('as')) ?? null);
   // The PDF actually on screen: the transposition when one is chosen.
   const shownSha = $derived(readAs?.sha256 ?? current?.sha ?? '');
   const readAsLabel = $derived(readAs ? `for ${instName(readAs.to)}${readAs.draft ? ' (draft)' : ''}` : '');
 
-  // What else this part could be read as: any other instrument, engraved by
-  // the server the first time someone asks (then kept for everyone).
-  let readAsInfo = $state<ReadAsInfo>({ targets: [], why: null });
   const readAsKey = $derived(
     open && tune && currentPart?.instrumentSlug ? `${tune.slug}|${currentPart.instrumentSlug}|${currentPart.partNumber ?? ''}` : ''
   );
@@ -120,6 +124,8 @@
   // Instruments not made yet for this part.
   const readAsToMake = $derived(readAsInfo.targets.filter((x) => !readAsOptions.some((o) => o.to === x.to)));
   const hasReadAs = $derived(readAsOptions.length > 0 || readAsToMake.length > 0);
+  // A part that can't be transposed still shows the list, disabled, with the reason.
+  const readAsWhy = $derived(!hasReadAs && currentPart && readAsInfo.why ? readAsInfo.why : '');
   let making = $state('');
   let readAsError = $state('');
   const makingLabel = $derived(readAsInfo.targets.find((x) => x.to === making)?.label ?? instName(making));
@@ -438,6 +444,7 @@
             <!-- The server picks the octave that fits the instrument's range;
                  a player who disagrees moves the whole part. -->
             <div class="octave" role="group" aria-label="Octave of this transposition">
+              <button type="button" disabled={Boolean(making)} onclick={() => makeReading(readAs.to, readAs.octave ?? 0)} title="Engrave this transposition again from the song’s current build">Re-engrave</button>
               <button type="button" disabled={Boolean(making) || (readAs.octave ?? 0) <= -2} onclick={() => makeReading(readAs.to, (readAs.octave ?? 0) - 1)} title="Engrave this transposition an octave lower">Octave ↓</button>
               <button type="button" disabled={Boolean(making) || (readAs.octave ?? 0) >= 2} onclick={() => makeReading(readAs.to, (readAs.octave ?? 0) + 1)} title="Engrave this transposition an octave higher">Octave ↑</button>
               {#if readAs.octave}
@@ -445,6 +452,15 @@
               {/if}
             </div>
           {/if}
+        {/if}
+        {#if readAsWhy}
+          <label class="fmt" title={readAsWhy}>
+            <span class="eyebrow">Read as</span>
+            <select disabled aria-describedby="read-as-why">
+              <option>As written ({instLabel})</option>
+            </select>
+            <span id="read-as-why" class="read-as-why">{readAsWhy}</span>
+          </label>
         {/if}
         <label class="fmt">
           <span class="eyebrow">Format</span>
@@ -958,6 +974,12 @@
   .octave button:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .read-as-why {
+    display: block;
+    max-width: 22em;
+    font-size: 0.75rem;
+    color: var(--muted);
   }
   .read-as-mini {
     flex: none;

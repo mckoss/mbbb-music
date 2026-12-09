@@ -10,17 +10,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { READ_AS } from '../../lilypond/derive.js';
 import { renderMusicXml } from '../../lilypond/pipeline.js';
 import { readerNote } from '../../omr/pipeline.js';
 import { renderStamp } from '../../scores/stamp.js';
-import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectPartNumbers, instrumentLabel, translatePartName } from '../../sync/instruments.js';
 import { instrumentDisplay } from '$lib/format';
 import type { ReadAsInfo } from '$lib/read-as';
+import { DEFAULT_KEY_BY_SLUG, instrumentLabel } from '../../sync/instruments.js';
 import { getBuildCache } from './build-cache.js';
 import { trackRun } from './build-history.js';
 import { casPath } from './library.js';
 import { addReadings, readState, storeBlob, type LilypondBuild, type LilypondOutput } from './lilypond-store.js';
+import { readAsTargets } from './read-as-targets.js';
 
 export interface ReadingRequest {
   from: string;
@@ -32,21 +32,9 @@ export interface ReadingRequest {
 
 const label = (slug: string) => instrumentDisplay(instrumentLabel(slug) ?? slug, DEFAULT_KEY_BY_SLUG[slug] ?? null);
 
-/** The build's own (not derived) pitched parts of an instrument. */
-function sourceParts(build: LilypondBuild, from: string) {
-  return build.report.parts.filter((p) => !p.drums && !p.derivedFrom && detectInstrument(translatePartName(p.name))?.slug === from);
-}
-
 /** What the part of `from` in this song can be read as. */
 export function readAsInfo(slug: string, from: string, partNumber: number | null): ReadAsInfo {
-  const none = (why: string): ReadAsInfo => ({ targets: [], why });
-  const build = readState().songs[slug];
-  if (!build) return none('This song has no LilyPond build to transpose from.');
-  if (!build.musicxmlSha256) return none('This song’s LilyPond build is too old to transpose from; an admin needs to rebuild it.');
-  const parts = sourceParts(build, from);
-  const match = parts.filter((p) => (detectPartNumbers(translatePartName(p.name))[0] ?? null) === partNumber || (partNumber == null && parts.length === 1));
-  if (!match.length) return none('This part is not one of the LilyPond build’s own parts, so it can’t be transposed.');
-  return { targets: Object.keys(READ_AS).filter((to) => to !== from).map((to) => ({ to, label: label(to) })).sort((a, b) => a.label.localeCompare(b.label)), why: null };
+  return readAsTargets(readState().songs[slug], from, partNumber);
 }
 
 const inflight = new Map<string, Promise<void>>();
@@ -63,6 +51,8 @@ export async function makeReading(slug: string, req: ReadingRequest, by: string 
   const info = readAsInfo(slug, req.from, req.partNumber);
   if (info.why) throw new Error(info.why);
   if (!info.targets.some((t) => t.to === req.to)) throw new Error(`No reading for ${req.to}.`);
+  // A derived part is transposed from its source part.
+  if (info.source) req = { ...req, ...info.source };
   const octave = Math.max(-2, Math.min(2, Math.trunc(Number(req.octave) || 0)));
   const key = JSON.stringify([slug, req.from, req.partNumber, req.to, octave]);
   let job = inflight.get(key);
