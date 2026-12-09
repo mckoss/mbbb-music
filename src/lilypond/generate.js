@@ -11,6 +11,7 @@ import { isTromboneSource, hornName, hornVoice, READ_AS, pickOctave, pitchMidi, 
 import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectKey, detectPartNumbers, instrumentLabel, translatePartName } from '../sync/instruments.js';
 import { FORMATS } from '../scores/formats.js';
 import { sectionDefs } from './sections.js';
+import { marksFor } from './system-marks.js';
 
 export const LILYPOND_VERSION = '2.24.3';
 
@@ -432,7 +433,10 @@ export function spacingFor(music) {
  */
 export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].staffSize) {
   const fmt = LY_FORMATS[format];
-  const music = musicFor(src, part.staff);
+  // The band's tempo and rehearsal marks, from whichever staff MuseScore wrote them on.
+  const marks = src.vars ? marksFor(src.vars, part.staff) : { defs: [], voices: [] };
+  const music = [musicFor(src, part.staff), ...marks.defs].join('\n\n');
+  const staff = marks.voices.length ? `<<\n    ${part.staff}\n    ${marks.voices.join('\n    ')}\n  >>` : part.staff;
   return [
     preamble(staffSize, music, format === 'lyre' ? 'lyre' : 'letter'),
     headerBlock(title, fmt.compactTitle ? {} : src.header, { instrument: part.name }),
@@ -442,7 +446,7 @@ export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].
     // otherwise draws old "church rest" blocks for up to 10 bars); text over
     // one starts at its left edge, beside its rehearsal mark, as engravers set it
     // (centred, a long text over a short rest spills over the rest before it).
-    `\\score {\n  \\compressMMRests ${part.staff}\n  \\layout {\n    indent = 0${format === 'letter' ? spacingFor(music) : ''}\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n  }\n}`,
+    `\\score {\n  \\compressMMRests ${staff}\n  \\layout {\n    indent = 0${format === 'letter' ? spacingFor(music) : ''}\n    \\context { \\Staff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n    \\context { \\DrumStaff \\override InstrumentName.stencil = ##f \\override MultiMeasureRest.expand-limit = #1 \\override MultiMeasureRestText.self-alignment-X = #LEFT \\override MultiMeasureRestText.parent-alignment-X = #LEFT }\n  }\n}`,
   ].join('\n\n');
 }
 
