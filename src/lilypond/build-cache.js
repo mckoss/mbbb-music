@@ -15,11 +15,13 @@ import { dirname, resolve } from 'node:path';
 export const RECIPES = {
   /** MuseScore → MusicXML + reference MIDI. */
   export: 1,
-  /** Audiveris + bar repair of one part PDF. */
-  omr: 1,
+  /** Audiveris + bar repair of one part PDF.
+   *  2: printed bar numbers come from the left column only (not time-signature digits). */
+  omr: 2,
   /** copyist (vendored snapshot) + structure check of one part PDF, or its Audiveris fallback.
-   *  2: keeps copyist's real lyrics (cleanLyrics). 3: an empty bar's spacer is replaced by its rest. */
-  read: 3,
+   *  2: keeps copyist's real lyrics (cleanLyrics). 3: an empty bar's spacer is replaced by its rest.
+   *  4: printed bar numbers come from the left column only (not time-signature digits). */
+  read: 4,
   /** AI correction of one OMR part. */
   ai: 2,
   /** LilyPond compile + header/date stamp of one PDF. */

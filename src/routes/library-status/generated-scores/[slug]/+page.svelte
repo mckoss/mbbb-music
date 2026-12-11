@@ -51,6 +51,7 @@
     scores: VDoc[];
     audio: VDoc[];
     musescore: VDoc[];
+    pdfBuildable: boolean;
   });
   const ORIGIN_LABEL: Record<Origin, string> = {
     original: 'Original',
@@ -380,7 +381,7 @@
           <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull })}
             >{data.build ? 'Rebuild with LilyPond' : 'Build with LilyPond'}</button
           >
-        {:else if data.parts.length}
+        {:else if data.pdfBuildable}
           <button type="button" class="ly-btn primary" disabled={busy} onclick={() => act({ action: 'build', slugs: [data.slug], force: forceFull, reader: readerChoice })}
             >{data.build ? 'Rebuild draft from PDFs' : 'Build draft from PDFs'}</button
           >
@@ -411,7 +412,7 @@
           <button type="button" class="ly-btn ghost" disabled={busy} onclick={() => act({ action: 'revert', slug: data.slug })}>Remove LilyPond output</button>
         {/if}
       </div>
-      {#if !hasMaster && data.parts.length}
+      {#if !hasMaster && data.pdfBuildable}
         <label class="reader-choice">
           Read the PDFs with
           <select bind:value={readerChoice} disabled={busy}>
@@ -449,7 +450,7 @@
           </details>
         {/if}
       {/if}
-      {#if statusLoaded && !hasMaster && data.parts.length && !aiAvailable}
+      {#if statusLoaded && !hasMaster && data.pdfBuildable && !aiAvailable}
         <p class="ly-warn">
           <strong>Build with AI is off:</strong> the server has no <code>ANTHROPIC_API_KEY</code>. Add it in
           Railway → the <em>mbbb-music</em> service → <em>Variables</em>, then click <em>Deploy</em> on the

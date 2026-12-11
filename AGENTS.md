@@ -309,7 +309,17 @@ onsets within 0.05 beats.
 
 PDF-only songs (no MuseScore master) get a **draft** master instead
 (`src/omr/`): `select-parts.js` picks one PDF per part (Letter preferred, shared
-role charts and drums skipped), **copyist** reads each from the PDF's engraving
+role charts and drums skipped). A **combined PDF** — a conductor's score followed
+by every player's part, or a part PDF holding two players' parts — is cut into
+its parts first (`splitCombined` in `src/omr/split-parts.js`, also run on the
+song's full-score PDFs, `combinedPdfs`): score pages (several staff names down
+the left margin) are skipped, each part starts at the page whose top left names
+it, and its pages are copied to their own PDF (pdf-lib; Ghostscript for an
+encrypted PDF, with its date and ID left out so the bytes, and so the cache,
+stay the same). A part cut this way replaces a whole-file part PDF of the same
+instrument and number (or one with no number); parts that name no band
+instrument (Accordion, "Bass in E♭") and the skipped pages are listed in the
+report. **copyist** reads each from the PDF's engraving
 (`copyist.js`; vector glyphs, not pixels) and `checkStructure` checks its lines
 against the printed bar numbers; a part copyist refuses (a scan, an unknown
 font) or that fails the check is read by Audiveris instead, as is every part

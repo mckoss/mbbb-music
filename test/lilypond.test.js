@@ -91,6 +91,8 @@ test('parseConverted finds variables, the layout score, staves and tempo', () =>
   assert.equal(p.tempo, '\\tempo 4 = 120');
   assert.equal(midiTempo('\\midi { }'), null);
   assert.equal(musicVariables('X = \\relative c\' { a b }').size, 1);
+  // Chord symbols (a ChordNames context in the score) are variables too.
+  assert.ok(musicVariables('PartPOneVoiceOneChords =  \\chordmode {\n  es1:5\n}\n').has('PartPOneVoiceOneChords'));
   assert.equal(staves('<< \\new Staff \\with { a = 1 } << x >> >>').length, 1);
 });
 

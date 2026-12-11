@@ -26,6 +26,14 @@ test('systemStartNumbers reads left-margin numbers, ignoring page numbers', () =
   assert.deepEqual(systemStartNumbers(pages), [5, 9, 14]);
 });
 
+test('systemStartNumbers ignores time-signature digits printed in a text font', () => {
+  // A part's first line: the bar number sits at the left edge, the 4/4 further in.
+  const pages = [
+    { width: 595, height: 842, items: [{ text: '1', x: 28, y: 102 }, { text: '4', x: 57, y: 118 }, { text: '4', x: 57, y: 127 }, { text: '5', x: 28, y: 177 }, { text: '11', x: 28, y: 252 }] },
+  ];
+  assert.deepEqual(systemStartNumbers(pages), [5, 11]);
+});
+
 test('repairMeasures expands a misread multi-bar rest and fills empty bars', () => {
   const { xml, notes } = repairMeasures(OMR, [5]);
   const ms = measuresOf(xml);

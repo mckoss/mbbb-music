@@ -19,7 +19,7 @@ import { markingFromPages, SWING_2_1 } from '../../omr/swing.js';
 import { getBuildCache } from './build-cache.js';
 import { needsAltoHorn } from '../../lilypond/derive.js';
 import { buildFromPdfs } from '../../omr/pipeline.js';
-import { selectPdfParts } from '../../omr/select-parts.js';
+import { combinedPdfs, selectPdfParts } from '../../omr/select-parts.js';
 import { casPath, getCatalog } from './library.js';
 import { readState, recordBuild, removeBuild, storeBlob, type LilypondBuild, type LilypondOutput, type OmrPartReport } from './lilypond-store.js';
 import { filesOf, saveBuildHistory } from './build-history.js';
@@ -81,7 +81,13 @@ export function getJobs(): Job[] {
 
 type Plan =
   | { kind: 'mscz'; tune: { slug: string; title: string }; masterSha: string }
-  | { kind: 'pdf'; tune: { slug: string; title: string }; parts: ReturnType<typeof selectPdfParts>; sourceHash: string };
+  | {
+      kind: 'pdf';
+      tune: { slug: string; title: string };
+      parts: ReturnType<typeof selectPdfParts>;
+      combined: ReturnType<typeof combinedPdfs>;
+      sourceHash: string;
+    };
 
 /**
  * How a song can be built: from its MuseScore master, or — for a PDF-only song —
@@ -92,10 +98,15 @@ function planFor(slug: string): Plan | null {
   if (!tune) return null;
   const master = tune.musescore?.find((m) => m.sha256);
   if (master?.sha256) return { kind: 'mscz', tune, masterSha: master.sha256 };
+  // Part PDFs, plus any full score that may be a combined score-and-parts PDF
+  // (the build cuts those into their parts).
   const parts = selectPdfParts(tune);
-  if (!parts.length) return null;
-  const sourceHash = createHash('sha256').update(parts.map((p) => p.sha256).join(',')).digest('hex');
-  return { kind: 'pdf', tune, parts, sourceHash };
+  const combined = combinedPdfs(tune);
+  if (!parts.length && !combined.length) return null;
+  const sourceHash = createHash('sha256')
+    .update([...parts, ...combined].map((p) => p.sha256).join(','))
+    .digest('hex');
+  return { kind: 'pdf', tune, parts, combined, sourceHash };
 }
 
 /**
@@ -218,7 +229,15 @@ async function runJob(job: Job) {
             log: say,
           })
         : await buildFromPdfs({
-            parts: plan.parts.map((p) => ({ pdfPath: casPath(p.sha256), name: p.name, instrumentSlug: p.instrumentSlug, key: p.key })),
+            parts: plan.parts.map((p) => ({
+              pdfPath: casPath(p.sha256),
+              name: p.name,
+              instrumentSlug: p.instrumentSlug,
+              key: p.key,
+              partNumber: p.partNumber,
+              fileName: p.fileName,
+            })),
+            combined: plan.combined.map((c) => ({ pdfPath: casPath(c.sha256), name: c.fileName ?? 'the full score' })),
             songSlug,
             title: tune.title,
             tempo: tune.tempo?.bpm ?? null,

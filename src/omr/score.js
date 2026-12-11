@@ -28,8 +28,12 @@ export function systemStartNumbers(pages) {
   const out = [];
   for (const page of pages) {
     const margin = page.width * 0.12;
-    const nums = page.items
-      .filter((it) => it.x < margin && /^\d{1,3}$/.test(it.text.trim()))
+    const inMargin = page.items.filter((it) => it.x < margin && /^\d{1,3}$/.test(it.text.trim()));
+    // Bar numbers at the start of each line share one column at the left edge;
+    // a time signature's digits ("4" over "4") sit further in.
+    const left = Math.min(...inMargin.map((it) => it.x));
+    const nums = inMargin
+      .filter((it) => it.x - left < 10)
       .sort((a, b) => a.y - b.y)
       .map((it) => Number(it.text.trim()));
     for (const n of nums) if (n > 1 && n > (out.at(-1) ?? 1)) out.push(n);

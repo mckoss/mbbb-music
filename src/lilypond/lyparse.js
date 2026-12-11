@@ -95,8 +95,9 @@ export function topLevelBlocks(text, name) {
  */
 export function musicVariables(text) {
   const vars = new Map();
-  // Lyrics (`\lyricmode { … }`) are variables too: a staff's \lyricsto refers to them.
-  const re = /^([A-Za-z]+)\s*=\s*(\\relative\s+[a-g](?:is|es)*[',]*\s*|\\drummode\s*|\\lyricmode\s*)?\{/gm;
+  // Lyrics (`\lyricmode { … }`) and chord symbols (`\chordmode { … }`, for a
+  // ChordNames context) are variables too: the score refers to them.
+  const re = /^([A-Za-z]+)\s*=\s*(\\relative\s+[a-g](?:is|es)*[',]*\s*|\\drummode\s*|\\lyricmode\s*|\\chordmode\s*|\\figuremode\s*)?\{/gm;
   let m;
   while ((m = re.exec(text))) {
     const open = m.index + m[0].length - 1;

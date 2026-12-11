@@ -20,6 +20,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { pdfPageText } from './pdf-text.js';
+import { splitCombined } from './split-parts.js';
+import { SCORE_ORDER } from './select-parts.js';
 import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.js';
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
 import { AI_RECIPE, correctPart } from './correct.js';
@@ -71,11 +73,15 @@ async function omrPdf(tools, pdfPath, outDir) {
  * @property {string} name             Display name, e.g. "Trumpet 1"
  * @property {string|null} [instrumentSlug]
  * @property {string|null} [key]       Written key (bflat, eflat, f, c)
+ * @property {number|null} [partNumber]
+ * @property {string|null} [fileName]  The PDF's own name, for the build report.
  */
 
 /**
  * @param {object} opts
  * @param {PdfPart[]} opts.parts
+ * @param {{ pdfPath: string, name: string }[]} [opts.combined]  Other band PDFs (full
+ *   scores) that may hold several players' parts; any that do are cut into them.
  * @param {string} opts.songSlug
  * @param {string} opts.title
  * @param {number|null} [opts.tempo]   Quarter-note BPM when the PDFs carry none.
@@ -117,9 +123,21 @@ export async function buildFromPdfs(opts) {
   let reusedAi = 0;
   let reusedAiPages = 0;
 
-  for (const [i, part] of opts.parts.entries()) {
+  // A combined PDF (a conductor's score, then every player's part) is cut into
+  // its parts first, so each is read on its own.
+  const split = await splitCombined(opts.parts, opts.combined ?? [], {
+    workDir: join(opts.workDir, 'split'),
+    order: SCORE_ORDER,
+    readPages: pdfPageText,
+    log,
+  });
+  warnings.push(...split.notes);
+  const parts = split.parts;
+  if (!parts.length) throw new Error('None of the song\'s PDFs holds a part the band plays.');
+
+  for (const [i, part] of parts.entries()) {
     throwIfStopped();
-    const which = `Part ${i + 1} of ${opts.parts.length} — ${part.name}`;
+    const which = `Part ${i + 1} of ${parts.length} — ${part.name}`;
     if (part.instrumentSlug === 'drums') {
       log(`${which}: skipped (drum parts can't be read yet)`);
       omr.push({ part: part.name, skipped: 'drums', bars: 0, notes: ['Skipped: OMR cannot read drum parts yet.'] });
@@ -195,7 +213,7 @@ export async function buildFromPdfs(opts) {
       }
       const xml = read.raw;
       const fixed = { xml: read.xml };
-      const notes = [...read.notes];
+      const notes = [...(part.origin ? [part.origin] : []), ...read.notes];
       // The style marking ("Swing", "Straight 8ths"): text layer first, then the
       // words OMR read from a scan.
       const marking = markingFromPages(pages, opts.title) ?? markingFromXml(xml, opts.title);

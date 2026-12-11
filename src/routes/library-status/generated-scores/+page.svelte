@@ -250,11 +250,14 @@
     );
   const pdfRows = $derived(
     tunes
-      .map((t) => ({ t, band: bandPartsOf(t) }))
-      .filter(({ t, band }) => !t.musescore.length && band.length)
-      .map(({ t, band }) => ({
+      // A full score counts too: it may be a combined score-and-parts PDF,
+      // which the build cuts into its parts.
+      .map((t) => ({ t, band: bandPartsOf(t), scorePdfs: t.scores.filter((s) => !s.generated).length }))
+      .filter(({ t, band, scorePdfs }) => !t.musescore.length && (band.length || scorePdfs))
+      .map(({ t, band, scorePdfs }) => ({
         slug: t.slug,
         title: t.title,
+        scorePdfs,
         partCount: new Set(band.map((p) => `${p.instrumentSlug}|${(p.partNumbers ?? [p.partNumber]).join('-')}`)).size,
         build: lyBuilds[t.slug] ?? null,
         job: jobFor(t.slug),
@@ -448,7 +451,7 @@
               {#each pdfRows as r (r.slug)}
                 {@const busy = r.job && (r.job.status === 'queued' || r.job.status === 'running')}
                 <tr>
-                  <th scope="row" class="song-col"><a class="song-title" href={`/library-status/generated-scores/${r.slug}?from=${encodeURIComponent('/library-status/generated-scores')}`} title="Files and side-by-side compare">{r.title}</a> <span class="muted">· {r.partCount} part PDFs</span></th>
+                  <th scope="row" class="song-col"><a class="song-title" href={`/library-status/generated-scores/${r.slug}?from=${encodeURIComponent('/library-status/generated-scores')}`} title="Files and side-by-side compare">{r.title}</a> <span class="muted">· {r.partCount} part PDF{r.partCount === 1 ? '' : 's'}{r.scorePdfs ? ` + ${r.scorePdfs} score PDF${r.scorePdfs === 1 ? '' : 's'}` : ''}</span></th>
                   <td>
                     {#if busy}
                       <span class="ly-status running">{r.job?.status === 'queued' ? 'Queued' : (r.job?.lines.at(-1)?.msg ?? 'Running')}…</span>
