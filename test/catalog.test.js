@@ -248,6 +248,33 @@ test('a song folder linked into a loose source by a folder shortcut is a real so
   assert.deepEqual(extras.map((e) => e.originalName), ['mystery.pdf']);
 });
 
+test('a loose-source folder named for its files\' song is a song folder, even with one file', () => {
+  const inFolder = (sha, folder, name) => ({
+    status: 'synced', sha256: sha, assetType: 'pdf', sourceFolderLabel: 'loose',
+    originalFolder: folder, songTitle: folder, originalName: name,
+  });
+  const manifest = {
+    files: {
+      // A single combined PDF in its own song folder ("The" ignored).
+      combined: inFolder('c1', 'Chicken Dance', 'the-chicken-dance.pdf'),
+      // A loose part at the source root joins it by its filename.
+      rootTpt: {
+        status: 'synced', sha256: 'c2', assetType: 'pdf', sourceFolderLabel: 'loose',
+        originalName: 'Chicken Dance Trumpets.pdf', instrument: 'Trumpet', instrumentSlug: 'trumpet',
+      },
+      // A folder whose files are not named for it stays loose.
+      other: inFolder('o1', 'Odds and Ends', 'mystery.pdf'),
+    },
+  };
+  const { tunes, extras } = buildCatalog(manifest, ['loose'], ['loose']);
+  const cd = tunes.find((t) => t.slug === 'chicken-dance');
+  assert.ok(cd, 'the named folder became its own song');
+  assert.equal(cd.title, 'Chicken Dance');
+  assert.deepEqual(cd.scores.map((a) => a.originalName), ['the-chicken-dance.pdf']);
+  assert.deepEqual(cd.parts.map((a) => a.originalName), ['Chicken Dance Trumpets.pdf']);
+  assert.deepEqual(extras.map((e) => e.originalName), ['mystery.pdf']);
+});
+
 test('songPrefixOf strips trailing instrument/key/descriptor tokens', () => {
   assert.equal(songPrefixOf('Anthrax - Trumpet in Bb.pdf'), 'anthrax');
   assert.equal(songPrefixOf('Copy of Pony - Baritone (B.C.).pdf'), 'pony');
