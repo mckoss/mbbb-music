@@ -132,6 +132,10 @@ Folder shortcuts are followed during the walk. A song folder reached through a
 shortcut is flagged `songFolderLinked` and treated as a real song folder even in
 a loose (`foldered: false`) source; a shortcut to a folder already walked is
 skipped via the shared visited set.
+A folder in a loose source is also a song folder when at least half of its files
+are named for it ("Chicken Dance" holding `the-chicken-dance.pdf`;
+`namedLooseSongFolders` in `src/sync/catalog.js`), so a song uploaded as one
+combined PDF in its own folder is a song, not an Extra File.
 Every Drive file must be represented: in a song, on Extra Files, or — when the
 app has no copy (Google Form, over 100 MB, unreadable shortcut) — as a
 link-only Extra Files entry (`linkOnlyExtra` in `src/sync/catalog.js`). Only OS

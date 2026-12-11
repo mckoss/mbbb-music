@@ -742,6 +742,42 @@ export function detectCollectionFolders(manifest, canonical) {
   return collections;
 }
 
+/** Is token-run `a` a contiguous run somewhere inside token-run `b`? */
+function tokensWithin(a, b) {
+  for (let i = 0; i + a.length <= b.length; i++) if (tokensPrefix(a, b.slice(i))) return true;
+  return false;
+}
+
+/**
+ * Folders in a loose (unfoldered) source that are really one song's folder: the
+ * folder is named for the song its files are named for ("Chicken Dance" holding
+ * "the-chicken-dance.pdf"). A loose source is mostly flat, so its folders are
+ * ignored by default; but a member who makes a folder per song there means it as
+ * one, and a lone combined PDF can't form a song by clustering (that takes 2+
+ * voices). A folder counts when at least half of its files carry its name (a
+ * leading "The" on either side is ignored).
+ *
+ * @param {object} manifest
+ * @param {Set<string>} loose  Labels of loose sources.
+ * @returns {Set<string>} folderKey()s of such folders.
+ */
+export function namedLooseSongFolders(manifest, loose) {
+  const tally = new Map(); // folderKey -> { named, total }
+  const strip = (t) => (t[0] === 'the' ? t.slice(1) : t);
+  for (const e of liveAssets(manifest)) {
+    if (!loose.has(e.sourceFolderLabel) || !e.originalFolder || isContainerFolder(e.originalFolder)) continue;
+    const folder = strip(slugify(e.originalFolder).split('-').filter(Boolean));
+    if (!folder.length) continue;
+    const name = slugifyStem(e.originalName || '').replace(/^(?:copy-of-)+/, '').split('-').filter(Boolean);
+    const t = tally.get(folderKey(e)) || tally.set(folderKey(e), { named: 0, total: 0 }).get(folderKey(e));
+    t.total++;
+    if (tokensWithin(folder, name)) t.named++;
+  }
+  const out = new Set();
+  for (const [key, t] of tally) if (t.named > 0 && t.named * 2 >= t.total) out.add(key);
+  return out;
+}
+
 // Asset buckets that a song's app-generated scores mask: once a generated
 // score/part exists for a song, the manual copies in these buckets are dropped
 // from the catalog. Scores and parts only. Audio is deliberately NOT masked: the
@@ -794,13 +830,14 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
   // collection) — detected by content, not folder/file names. Their files are
   // grouped by the song each one's content belongs to, not by the folder.
   const collections = detectCollectionFolders(manifest, canonical);
+  const namedFolders = namedLooseSongFolders(manifest, loose);
 
   // A real per-song folder: not a loose (unfoldered) source — unless the song
   // folder was linked in by a folder shortcut, a deliberate "this is a song
-  // folder" — has a folder, and that folder isn't an index/admin container or a
-  // multi-song collection.
+  // folder", or its files are named for it — has a folder, and that folder isn't
+  // an index/admin container or a multi-song collection.
   const isRealSongFolder = (e) =>
-    (!loose.has(e.sourceFolderLabel) || e.songFolderLinked) &&
+    (!loose.has(e.sourceFolderLabel) || e.songFolderLinked || namedFolders.has(folderKey(e))) &&
     e.originalFolder &&
     !isContainerFolder(e.originalFolder) &&
     !collections.has(folderKey(e));
