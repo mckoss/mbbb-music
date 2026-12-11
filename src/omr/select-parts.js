@@ -12,7 +12,7 @@ export const SCORE_ORDER = [
 
 /**
  * @param {{ parts?: Array<any> }} tune  A catalog tune.
- * @returns {Array<{ sha256: string, name: string, instrumentSlug: string, key: string|null }>}
+ * @returns {Array<{ sha256: string, name: string, instrumentSlug: string, key: string|null, partNumber: number|null, fileName: string|null }>}
  */
 export function selectPdfParts(tune) {
   const best = new Map();
@@ -37,5 +37,31 @@ export function selectPdfParts(tune) {
       name: `${instrumentLabel(p.instrumentSlug) || p.instrumentSlug}${p.nums.length ? ` ${p.nums.join(' & ')}` : ''}`,
       instrumentSlug: p.instrumentSlug,
       key: p.key ?? null,
+      partNumber: p.nums[0] ?? null,
+      fileName: p.originalName ?? null,
     }));
+}
+
+/**
+ * The song's other band PDFs that may hold several players' parts: its full
+ * scores and unclassified charts (current, or masked by a published build).
+ * The build cuts any that do into their parts (splitCombined).
+ *
+ * @param {{ scores?: Array<any>, unclassified?: Array<any>, masked?: Array<any> }} tune
+ * @returns {Array<{ sha256: string, fileName: string|null }>}
+ */
+export function combinedPdfs(tune) {
+  const all = [
+    ...(tune.scores ?? []),
+    ...(tune.unclassified ?? []),
+    ...(tune.masked ?? []).filter((m) => m.bucket === 'scores' || m.bucket === 'unclassified'),
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const a of all) {
+    if (!a?.sha256 || a.generated || a.assetType === 'notes' || seen.has(a.sha256)) continue;
+    seen.add(a.sha256);
+    out.push({ sha256: a.sha256, fileName: a.originalName ?? null });
+  }
+  return out;
 }

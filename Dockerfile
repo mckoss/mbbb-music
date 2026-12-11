@@ -2,6 +2,8 @@
 # (a root Dockerfile takes precedence over its default builder), so every
 # system tool the app needs is installed here, in the repo, not by hand:
 #   - LilyPond (lilypond, musicxml2ly) for the LilyPond master pipeline
+#   - Ghostscript (gs), which cuts an encrypted combined PDF into its parts
+#     (src/omr/split-parts.js); LilyPond needs it too
 #   - MuseScore Studio 4.7.7 (opens 4.6.x scores), run headless under Xvfb via
 #     the /usr/local/bin/mscore wrapper; MSCORE_BIN points the app at it
 #   - unzip, used when building score parts
@@ -38,7 +40,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl unzip lilypond \
+      ca-certificates curl unzip lilypond ghostscript \
       fluidsynth musescore-general-soundfont fluid-soundfont-gm lame libgtk-3-0t64 \
       xvfb xauth fonts-dejavu-core \
       libegl1 libopengl0 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 \
@@ -65,7 +67,7 @@ ENV MSCORE_BIN=/usr/local/bin/mscore XDG_RUNTIME_DIR=/tmp/runtime-root \
     AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris \
     COPYIST_BIN=/usr/local/bin/copyist-read
 # Fail the build if any pipeline tool cannot run.
-RUN lilypond --version | head -1 && mscore --version \
+RUN lilypond --version | head -1 && gs --version && mscore --version \
  && fluidsynth --version | head -1 && lame --version | head -1 && test -s "$SOUNDFONT_PATH" \
  && "$AUDIVERIS_BIN" -help | grep -q Syntax && echo "Audiveris OK" \
  && printf 'not a pdf' > /tmp/not.pdf \

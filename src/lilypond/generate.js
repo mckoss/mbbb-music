@@ -248,7 +248,7 @@ export function planSong(converted, parts, opts = {}) {
   const variables = new Map(p.variables);
   for (const [name, text] of variables) {
     const part = partOfVar(name);
-    if (part?.unpitched && !/Lyrics\w*$/.test(name)) variables.set(name, drumify(text, part.drumMap, drumFamily(part.name)));
+    if (part?.unpitched && !/(?:Lyrics|Chords|FiguredBass)\w*$/.test(name)) variables.set(name, drumify(text, part.drumMap, drumFamily(part.name)));
   }
 
   const used = new Map();

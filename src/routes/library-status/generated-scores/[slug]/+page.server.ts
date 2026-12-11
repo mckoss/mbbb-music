@@ -7,6 +7,7 @@ import { error } from '@sveltejs/kit';
 import { getCatalog } from '$lib/server/library';
 import { readState } from '$lib/server/lilypond-store';
 import { instrumentLabel } from '../../../../sync/instruments.js';
+import { combinedPdfs, selectPdfParts } from '../../../../omr/select-parts.js';
 import type { MaskedItem } from '$lib/types';
 
 /** Where a file came from. */
@@ -96,5 +97,8 @@ export function load({ params }) {
     scores,
     audio,
     musescore,
+    // A draft can be read from the band's part PDFs, or from a full score that
+    // turns out to be a combined score-and-parts PDF (the build cuts it up).
+    pdfBuildable: !tune.musescore.length && (selectPdfParts(tune).length > 0 || combinedPdfs(tune).length > 0),
   };
 }

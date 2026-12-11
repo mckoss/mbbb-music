@@ -215,7 +215,7 @@ export function markSections(ly, sections, short = [], bars = []) {
   const quiet = new Set([...ly.matchAll(/\\voice(?:Two|Three|Four)\s+\\([A-Za-z]+)/g)].map((m) => m[1]));
   let out = ly;
   for (const [name, text] of musicVariables(ly)) {
-    if (/Lyrics/.test(name) || /=\s*\\lyricmode/.test(text)) continue;
+    if (/Lyrics/.test(name) || /=\s*\\(?:lyric|chord|figure)mode/.test(text)) continue;
     const song = quiet.has(name) ? () => '\\mbbbSongQuiet' : (s) => `\\mbbbSong ${lyString(s.title ?? '')}`;
     let v = text;
     for (const s of sections) {
