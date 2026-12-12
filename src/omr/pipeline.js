@@ -24,7 +24,7 @@ import { splitCombined } from './split-parts.js';
 import { SCORE_ORDER } from './select-parts.js';
 import { addSwing, markingFromPages, markingFromXml, SWING_2_1 } from './swing.js';
 import { systemStartNumbers, repairMeasures, prepPart, mergeParts } from './score.js';
-import { AI_RECIPE, correctPart } from './correct.js';
+import { AI_MERGE, AI_RECIPE, correctPart } from './correct.js';
 import { checkStructure, copyistAvailable, CopyistRefused, COPYIST_SNAPSHOT, readWithCopyist } from './copyist.js';
 import { renderMusicXml } from '../lilypond/pipeline.js';
 import { hashFile, hashOf, noCache, stepKey } from '../lilypond/build-cache.js';
@@ -226,10 +226,11 @@ export async function buildFromPdfs(opts) {
       let aiChanges;
       if (opts.ai && ai) {
         // The AI's corrections depend on the page images (the PDF), the reading it
-        // checks, and how the model is asked (AI_RECIPE: model, effort, prompt …).
+        // checks, how the model is asked (AI_RECIPE: model, effort, prompt …) and how
+        // its answers are merged (AI_MERGE).
         // 'pages-2': pages come from the printed bar numbers when the reading marks
         // none. Page answers keep their own keys, so nothing already paid is re-asked.
-        const aiKey = stepKey('ai', pdfSha, AI_RECIPE, hashOf(partXml), 'pages-2');
+        const aiKey = stepKey('ai', pdfSha, AI_RECIPE, `merge${AI_MERGE}`, hashOf(partXml), 'pages-2');
         const aiHit = await lookup(aiKey);
         if (aiHit) {
           const c = await readJson(aiHit);

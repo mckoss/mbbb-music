@@ -94,6 +94,13 @@ test('pagesByFirstBars splits a reading with no page turns by the printed bar nu
   assert.equal(pagesByFirstBars(6, [1, 9]), null, 'past the end of the reading');
 });
 
+test('validatePage fails a bar whose grace note leads to no note', () => {
+  const ok = validatePage(['gB3e C4q rq gB4e C5q rq', 'gB4s gC5s D5w'], { time: [4, 4], isFirstPage: false });
+  assert.deepEqual(ok.problems, []);
+  const moved = validatePage(['gB3e C4q rq C5q gB4e rq', 'C5w gD5s'], { time: [4, 4], isFirstPage: false });
+  assert.deepEqual(moved.problems, ['bar 1: a grace note leads to no note', 'bar 2: a grace note leads to no note']);
+});
+
 test('pageFirstBars skips printed page numbers', () => {
   const pages = [
     { width: 600, height: 800, items: [{ text: '5', x: 40, y: 300 }] },
@@ -294,4 +301,45 @@ ${bar(4, fnote(0, 4, 'whole'))}
   // Changes are reported as printed, the model's own text beside the OMR reading.
   assert.deepEqual(r.changes[0], { page: 1, bar: 1, omr: 'T4/4 K-4 Fb3w', ai: 'K-4 Fb3h F3h~' });
   assert.equal(r.changes.length, 3, 'bar 4 (F3w) matches what OMR read');
+});
+
+test('correctPart keeps OMR where the model moves a grace note past its note, and keeps unchanged bars as read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mbbb-omr-correct-'));
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const pdfPath = join(dir, 'part.pdf');
+  writeFileSync(pdfPath, await doc.save());
+  const n = (step, oct, dur, type, more = '') => `<note>${dur ? '' : '<grace slash="yes"/>'}<pitch><step>${step}</step><octave>${oct}</octave></pitch>${dur ? `<duration>${dur}</duration>` : ''}<voice>1</voice><type>${type}</type>${more}</note>`;
+  const rest = '<note><rest/><duration>2</duration><voice>1</voice><type>quarter</type></note>';
+  const slur = (t) => `<notations><slur type="${t}" number="1"/></notations>`;
+  // Chicken Dance, bar 1: B♮ grace → C, rest, B♮ grace → high C, rest (in F).
+  const graces = n('B', 3, 0, 'eighth', `<accidental>natural</accidental>${slur('start')}`) + n('C', 4, 2, 'quarter', slur('stop')) + rest + n('B', 4, 0, 'eighth', `<accidental>natural</accidental>${slur('start')}`) + n('C', 5, 2, 'quarter', slur('stop')) + rest;
+  const xml = `<score-partwise><part id="P1">
+${bar(1, graces, '<attributes><divisions>2</divisions><key><fifths>-1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>')}
+${bar(2, n('C', 5, 2, 'quarter', slur('start')) + n('D', 5, 2, 'quarter', slur('stop')) + n('A', 4, 4, 'half'))}
+${bar(3, n('F', 4, 8, 'whole'))}
+</part></score-partwise>`;
+  const client = {
+    beta: {
+      messages: {
+        stream() {
+          return {
+            async finalMessage() {
+              // Bar 1 with the second grace note moved after its C; bar 2 as read; bar 3 fixed.
+              const bars = ['T4/4 K-1 gBn3e C4q rq C5q gBn4e rq', 'C5q D5q A4h', 'F4h F4h'];
+              return { stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ bars, notes: '' }) }] };
+            },
+          };
+        },
+      },
+    },
+  };
+  const r = await correctPart({ xml, pdfPath, partName: 'Trumpet 1', client });
+  const measures = [...r.xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]);
+  assert.deepEqual(measures.map((m) => measureToCompact(normalizeDivisions([m])[0])), ['T4/4 K-1 gB3e C4q rq gB4e C5q rq', 'C5q D5q A4h', 'F4h F4h']);
+  assert.match(measures[0], /<grace slash="yes"\/>/, 'the grace notes keep their slash');
+  assert.equal((measures[0].match(/<slur /g) ?? []).length, 4, 'and their slurs');
+  assert.equal((measures[1].match(/<slur /g) ?? []).length, 2, 'a bar the model left alone keeps its slur');
+  assert.ok(r.notes.some((x) => /applied 2 of 3 bars/.test(x) && /grace note leads to no note/.test(x)));
+  assert.deepEqual(r.changes.map((c) => c.bar), [3]);
 });

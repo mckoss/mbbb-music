@@ -61,6 +61,15 @@ export const RESPONSE_FORMAT = {
  */
 export const AI_RECIPE = hashOf(AI_MODEL, EFFORT, String(MAX_TOKENS), SYSTEM_PROMPT, JSON.stringify(RESPONSE_FORMAT));
 
+/**
+ * How the model's answers are checked and merged into the part (validatePage,
+ * the bars kept as OMR read them). Part of the per-part AI key but not of each
+ * page's key: bumping it re-merges every part on the next build from the pages'
+ * kept answers, without asking the model again.
+ * 2: a grace note that leads to no note fails its bar; unchanged bars keep OMR's MusicXML.
+ */
+export const AI_MERGE = 2;
+
 /** USD cost of one response's usage at AI_MODEL prices. */
 export function usageCost(u) {
   return (
@@ -183,6 +192,12 @@ export function validatePage(bars, { time, isFirstPage }) {
       const len = barLength(bar, full);
       const pickup = isFirstPage && i === 0;
       if (len !== full && !(pickup && len < full && len > 0)) problems.push(`bar ${i + 1} adds up to ${len / DIVISIONS} beats, not ${full / DIVISIONS}`);
+      // A grace note is printed before the note it leads to. One followed by a
+      // rest or the barline is a grace note moved past its note (an answer that
+      // turned "B grace, C" into "C, B grace"): keep the OMR reading of that bar.
+      if (bar.items.some((it, k) => it.kind === 'note' && it.grace && bar.items[k + 1]?.kind !== 'note')) {
+        problems.push(`bar ${i + 1}: a grace note leads to no note`);
+      }
       return { text, bar, full };
     } catch (err) {
       problems.push(`bar ${i + 1}: ${err.message}`);
@@ -316,6 +331,15 @@ export async function correctPart(opts) {
     const resolved = resolvePrinted(call.result.bars.map(String), { fifths: startFifths, tiedIn: tiedIntoPage() });
     const v = validatePage(resolved.bars, { time: startTime, isFirstPage: p === 0 });
     /** Record answer bar i (placed as bar n) when it differs from what OMR read. */
+    // A bar the model returned unchanged keeps OMR's own MusicXML: rebuilding it
+    // from the notation would drop what the notation doesn't carry (slurs, the
+    // slash of an acciaccatura, a second voice). The original must be one voice,
+    // since the notation (and so the comparison) covers voice 1 only.
+    const placed = (/** @type {number} */ i, /** @type {string} */ text) => {
+      const orig = origBars[i];
+      const oneVoice = orig != null && !/<backup\b/.test(orig) && ![...orig.matchAll(/<voice>\s*(\d+)/g)].some((m) => m[1] !== '1');
+      return oneVoice && sameNotes(measureToCompact(orig), text) ? orig : { original: orig ?? '', text };
+    };
     const noteChange = (/** @type {number} */ pg, /** @type {number} */ i, /** @type {number} */ n) => {
       const orig = origBars[i];
       if (orig != null && sameNotes(measureToCompact(orig), resolved.bars[i])) return;
@@ -331,7 +355,7 @@ export async function correctPart(opts) {
       // Whole page accepted (it may add or remove bars). Pair each new bar with
       // an original by position to keep its layout marks and directions.
       v.parsed.forEach((pb, i) => {
-        out.push({ original: origBars[i] ?? '', text: pb.text });
+        out.push(placed(i, pb.text));
         noteChange(p, i, out.length);
       });
       for (let i = v.parsed.length; i < origBars.length; i++) changes.push({ page: p + 1, bar: null, omr: printed[idx[i]], ai: null });
@@ -348,7 +372,7 @@ export async function correctPart(opts) {
         const bad = !pb || v.problems.some((pr) => pr.startsWith(`bar ${i + 1} `) || pr.startsWith(`bar ${i + 1}:`));
         if (bad) out.push(origBars[i]);
         else {
-          out.push({ original: origBars[i], text: pb.text });
+          out.push(placed(i, pb.text));
           noteChange(p, i, out.length);
           applied++;
         }
