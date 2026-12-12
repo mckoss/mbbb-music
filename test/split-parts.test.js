@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 
 import { extractPages, labelInstrument, pageKind, partSections, splitCombined } from '../src/omr/split-parts.js';
-import { SCORE_ORDER } from '../src/omr/select-parts.js';
+import { combinedPdfs, SCORE_ORDER } from '../src/omr/select-parts.js';
 
 const W = 595;
 const H = 842;
@@ -123,4 +123,16 @@ test('splitCombined cuts a combined PDF into parts that replace a whole-file par
   assert.ok(notes.some((n) => /conductor's score .*pages 1–2/.test(n)));
   assert.ok(notes.some((n) => /Accordion/.test(n)));
   assert.ok(notes.some((n) => /Trumpets\.pdf .*combined PDF/.test(n)), 'the whole-file trumpet PDF gives way');
+});
+
+test('combinedPdfs offers the band\'s score PDFs, never the app\'s own', () => {
+  const tune = {
+    scores: [
+      { sha256: 'band', originalName: 'the-chicken-dance.pdf', source: 'mike-koss-replica' },
+      { sha256: 'draft', originalName: 'chicken-dance-score-letter.pdf', source: 'lilypond-omr' },
+      { sha256: 'built', originalName: 'x-score.pdf', source: 'lilypond' },
+    ],
+    masked: [{ sha256: 'old', originalName: 'old-score.pdf', bucket: 'scores', source: 'mbbb-song-library' }],
+  };
+  assert.deepEqual(combinedPdfs(tune).map((c) => c.sha256), ['band', 'old']);
 });

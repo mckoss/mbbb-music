@@ -227,7 +227,9 @@ export async function buildFromPdfs(opts) {
       if (opts.ai && ai) {
         // The AI's corrections depend on the page images (the PDF), the reading it
         // checks, and how the model is asked (AI_RECIPE: model, effort, prompt …).
-        const aiKey = stepKey('ai', pdfSha, AI_RECIPE, hashOf(partXml));
+        // 'pages-2': pages come from the printed bar numbers when the reading marks
+        // none. Page answers keep their own keys, so nothing already paid is re-asked.
+        const aiKey = stepKey('ai', pdfSha, AI_RECIPE, hashOf(partXml), 'pages-2');
         const aiHit = await lookup(aiKey);
         if (aiHit) {
           const c = await readJson(aiHit);
@@ -252,7 +254,8 @@ export async function buildFromPdfs(opts) {
           notes.push(...c.notes);
           aiChanges = c.changes;
           for (const k of Object.keys(ai)) ai[k] += c.usage[k];
-          await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes, changes: c.changes });
+          // A part the AI couldn't check is asked again next time, not remembered.
+          if (!c.skipped) await putJson(aiKey, join(dir, 'ai.json'), { xml: c.xml, notes: c.notes, changes: c.changes });
         }
       }
       const p = prepPart(partXml, { id: `P${prepped.length + 1}`, name: part.name, instrumentSlug: part.instrumentSlug, key: part.key, keepLyrics: read.reader === 'copyist' });
