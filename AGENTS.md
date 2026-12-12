@@ -312,7 +312,8 @@ PDF-only songs (no MuseScore master) get a **draft** master instead
 role charts and drums skipped). A **combined PDF** — a conductor's score followed
 by every player's part, or a part PDF holding two players' parts — is cut into
 its parts first (`splitCombined` in `src/omr/split-parts.js`, also run on the
-song's full-score PDFs, `combinedPdfs`): score pages (several staff names down
+song's full-score PDFs, `combinedPdfs`, never the app's own LilyPond or draft
+scores): score pages (several staff names down
 the left margin) are skipped, each part starts at the page whose top left names
 it, and its pages are copied to their own PDF (pdf-lib; Ghostscript for an
 encrypted PDF, with its date and ID left out so the bytes, and so the cache,
@@ -363,7 +364,9 @@ cloud dev environment has no key). Per page of each part PDF, Claude Opus 5.5
 (`claude-opus-5-5`, effort `high`, structured JSON output, server-side refusal
 fallback, cached system prompt) sees the page image (`pdf-image.js`) beside the
 OMR reading in the compact one-line-per-bar notation of `compact.js`, and returns
-the page's bars. Both sides use the *printed* form: an accidental only where
+the page's bars (a reading that marks no page turns is split into pages by the
+bar numbers printed on each page, `pagesByFirstBars`; a part the AI could not
+check is not cached, so the next build asks again). Both sides use the *printed* form: an accidental only where
 one is printed (`n` = natural). The model never applies the key signature,
 accidentals carried to the barline, or ties itself — code does
 (`resolvePrinted`; `toPrinted` turns the OMR reading into the same form), so a

@@ -42,6 +42,8 @@ export function selectPdfParts(tune) {
     }));
 }
 
+const APP_SOURCES = new Set(['lilypond', 'lilypond-omr']);
+
 /**
  * The song's other band PDFs that may hold several players' parts: its full
  * scores and unclassified charts (current, or masked by a published build).
@@ -59,7 +61,8 @@ export function combinedPdfs(tune) {
   const seen = new Set();
   const out = [];
   for (const a of all) {
-    if (!a?.sha256 || a.generated || a.assetType === 'notes' || seen.has(a.sha256)) continue;
+    // Never the app's own output (a LilyPond build's or draft's full score).
+    if (!a?.sha256 || a.generated || APP_SOURCES.has(a.source) || a.assetType === 'notes' || seen.has(a.sha256)) continue;
     seen.add(a.sha256);
     out.push({ sha256: a.sha256, fileName: a.originalName ?? null });
   }

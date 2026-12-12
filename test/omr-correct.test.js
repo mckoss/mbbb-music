@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 import { measureToCompact, compactToMeasure, parseCompact, barLength, normalizeDivisions, ticksOf, resolvePrinted, toPrinted, tiedOver, DIVISIONS } from '../src/omr/compact.js';
-import { correctPart, validatePage, pageFirstBars, pagesOf, usageCost, AI_MODEL, AI_RECIPE, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
+import { correctPart, validatePage, pageFirstBars, pagesByFirstBars, pagesOf, usageCost, AI_MODEL, AI_RECIPE, SYSTEM_PROMPT, RESPONSE_FORMAT } from '../src/omr/correct.js';
 import { hashOf } from '../src/lilypond/build-cache.js';
 
 const roundTrip = (text, fullBar = 192) => measureToCompact(compactToMeasure('', text, { number: 1, fullBar, tiedFrom: new Set() }));
@@ -86,6 +86,12 @@ test('validatePage flags bars that do not add up, allowing pickups', () => {
   const meter = validatePage(['T3/4 C5h.', 'C5h.'], { time: [4, 4], isFirstPage: false });
   assert.deepEqual(meter.problems, []);
   assert.deepEqual(meter.timeAfter, [3, 4]);
+});
+
+test('pagesByFirstBars splits a reading with no page turns by the printed bar numbers', () => {
+  assert.deepEqual(pagesByFirstBars(6, [1, 4]), [[0, 1, 2], [3, 4, 5]]);
+  assert.equal(pagesByFirstBars(6, [1, null]), null, 'a page without its first bar');
+  assert.equal(pagesByFirstBars(6, [1, 9]), null, 'past the end of the reading');
 });
 
 test('pageFirstBars skips printed page numbers', () => {

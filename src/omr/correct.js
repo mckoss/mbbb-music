@@ -83,6 +83,24 @@ export function pagesOf(measures) {
 }
 
 /**
+ * Pages by the bar numbers printed on them, for a reading that marks no page
+ * turns (copyist sometimes leaves them out): page p holds bars firsts[p] up to
+ * the next page's first bar. Null unless every page shows its first bar, in
+ * order, within the part.
+ *
+ * @param {number} count  Bars in the reading (bar k is measure k - 1).
+ * @param {(number|null)[]} firsts  pageFirstBars of the PDF.
+ * @returns {number[][] | null}
+ */
+export function pagesByFirstBars(count, firsts) {
+  if (!firsts.length || firsts.some((f, i) => f == null || f > count || (i > 0 && f <= firsts[i - 1]))) return null;
+  return firsts.map((f, i) => {
+    const end = i + 1 < firsts.length ? firsts[i + 1] - 1 : count;
+    return Array.from({ length: end - f + 1 }, (_, k) => f - 1 + k);
+  });
+}
+
+/**
  * The first bar number printed on each page (page 1 starts at bar 1), from
  * the measure numbers at the left margin; null where a page shows none.
  *
@@ -94,8 +112,11 @@ export function pageFirstBars(pageText) {
   return pageText.map((page, i) => {
     if (i === 0) return 1;
     const margin = page.width * 0.12;
-    const nums = page.items
-      .filter((it) => it.x < margin && /^\d{1,3}$/.test(it.text.trim()))
+    const inMargin = page.items.filter((it) => it.x < margin && /^\d{1,3}$/.test(it.text.trim()));
+    // Bar numbers share one column at the left edge; a time signature's digits sit further in.
+    const left = Math.min(...inMargin.map((it) => it.x));
+    const nums = inMargin
+      .filter((it) => it.x - left < 10)
       .sort((a, b) => a.y - b.y)
       .map((it) => Number(it.text.trim()))
       .filter((n) => n > last);
@@ -198,7 +219,7 @@ const sameNotes = (a, b) => {
  * @param {{ get: (key: string) => Promise<any>, put: (key: string, value: any) => Promise<unknown> }} [opts.pageCache]
  *   Keeps each page's usable answer, keyed by everything the model was shown, so a
  *   build stopped part-way through a part does not pay for its finished pages again.
- * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number }, reusedPages: number, changes: AiBarChange[] }>}
+ * @returns {Promise<{ xml: string, notes: string[], usage: { calls: number, inputTokens: number, outputTokens: number, cost: number }, reusedPages: number, changes: AiBarChange[], skipped?: boolean }>}
  */
 export async function correctPart(opts) {
   const log = opts.log ?? (() => {});
@@ -210,13 +231,18 @@ export async function correctPart(opts) {
   const partM = opts.xml.match(/(<part(?=[\s>])[^>]*>)([\s\S]*?)(<\/part>)/);
   if (!partM) return { xml: opts.xml, notes: ['AI: no part to correct.'], usage, reusedPages, changes };
   const measures = normalizeDivisions([...partM[2].matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m) => m[0]));
-  const pages = pagesOf(measures);
+  let pages = pagesOf(measures);
   const images = await renderPdfPages(opts.pdfPath);
-  if (images.length !== pages.length) {
-    notes.push(`AI skipped: OMR found ${pages.length} page(s) but the PDF has ${images.length}.`);
-    return { xml: opts.xml, notes, usage, reusedPages, changes };
-  }
   const firsts = pageFirstBars(await pdfPageText(opts.pdfPath));
+  if (images.length !== pages.length) {
+    const byNumbers = firsts.length === images.length ? pagesByFirstBars(measures.length, firsts) : null;
+    if (!byNumbers) {
+      notes.push(`AI skipped: OMR found ${pages.length} page(s) but the PDF has ${images.length}.`);
+      return { xml: opts.xml, notes, usage, reusedPages, changes, skipped: true };
+    }
+    pages = byNumbers;
+    notes.push('The reading marked no page turns; split into pages by the bar numbers printed on each page.');
+  }
 
   // Running time signature and key through the part.
   let time = [4, 4];
