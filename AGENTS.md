@@ -185,7 +185,9 @@ MuseScore exports MusicXML (and a reference MIDI), `musicxml2ly --absolute
 drum sounds by family, accidentals in part names, MuseScore layout breaks,
 lyrics: `lyricsFix` sets `includeGraceNotes` so words after a grace note land
 on the right note, and drops the "1." verse label and hyphens running into
-rests), and
+rests; `leadingGrace`: when a voice opens with a grace note, every other voice
+gets a silent `\grace { s8 }` before its first note, or LilyPond prints the
+clef and time signature twice around it), and
 `generate.js` writes one LilyPond source per output: full score (Letter), each
 part in Letter and Lyre (Letter parts and the score of music with 16ths
 are spaced on an eighth-note base, `spacingFor`, so plain bars don't spread
@@ -337,7 +339,9 @@ result in (snapshot id `6ba6e58+mbbbN`; bump the suffix in `SNAPSHOT.md`,
 `COPYIST_SNAPSHOT` and `native/copyist-read/src/main.rs` when they change): check upstream for updates now and then, re-run
 the PLAN.md 1c trial, and bump `COPYIST_SNAPSHOT` when adopting one. `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the
-PDF text layer), adds the transposition and MIDI sound OMR can't know, and
+PDF text layer), adds the transposition and MIDI sound OMR can't know, turns
+the words OMR read from a printed metronome mark ("= 180": the note is a
+music-font glyph) into a real tempo (`tempoFromWords`, once per song), and
 merges the parts, and gives the draft swing when the first part with a style
 marking says "Swing"/"Shuffle" (2:1 triplet feel; "Straight 8ths" stays straight;
 `src/omr/swing.js` reads the PDF text layer, else the words OMR read, and never
