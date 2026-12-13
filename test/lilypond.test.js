@@ -380,6 +380,40 @@ test('cueNotes turns the cue colour tag into \\mbbbCue after any stem command', 
   );
 });
 
+test('leadingGrace gives every other voice a silent grace when one opens with a grace note', async () => {
+  const { leadingGrace } = await import('../src/lilypond/fixups.js');
+  const ly = [
+    String.raw`PartPOneVoiceOne = { \clef "treble" \numericTimeSignature\time 4/4 \key f \major \transposition bes | % 1`,
+    String.raw`  \grace { b8 } c'4 r4 ^\markup{ \italic {a tempo} } | % 2`,
+    String.raw`  c'1 }`,
+    String.raw`PartPTwoVoiceOne = { \clef "treble" \time 4/4 \key f \major | % 1`,
+    String.raw`  \stemUp c'4 c'4 c'4 c'4 | % 2`,
+    String.raw`  c'1 }`,
+    String.raw`PartPThreeVoiceOne = { \repeat volta 2 { \clef "bass" \time 4/4 \key f \major | % 1`,
+    String.raw`  R1*4 } }`,
+    String.raw`PartPFourVoiceOne = { \clef "treble" \time 4/4 | % 1`,
+    String.raw`  \acciaccatura { d'16 e'16 } f'4 \grace { g'8 } a'2. }`,
+    String.raw`PartPFourVoiceOneLyrics = \lyricmode { la la }`,
+    String.raw`PartPFiveVoiceOne = { | % 1`,
+    String.raw`  \mbbbCue d'4 d'4 d'2 }`,
+  ].join('\n');
+  const out = leadingGrace(ly);
+  // The voices that open with a grace are left alone; the lyrics too.
+  assert.match(out, /% 1\n {2}\\grace \{ b8 \} c'4 r4/);
+  assert.match(out, /% 1\n {2}\\acciaccatura \{ d'16 e'16 \} f'4/);
+  assert.match(out, /Lyrics = \\lyricmode \{ la la \}\n/);
+  // Every other voice gets a skip as long as the longest leading grace (an
+  // eighth), before its first note and any stem or cue command before that.
+  assert.match(out, /% 1\n {2}\\grace \{ s8 \} \\stemUp c'4 c'4/);
+  assert.match(out, /% 1\n {2}\\grace \{ s8 \} R1\*4 \} \}/);
+  assert.match(out, /% 1\n {2}\\grace \{ s8 \} \\mbbbCue d'4 d'4/);
+  // A grace later in the music is not a leading one.
+  const later = ly.replace(/\\grace \{ b8 \} /, '').replace(/\\acciaccatura \{ d'16 e'16 \} /, '');
+  assert.equal(leadingGrace(later), later);
+  // A dotted leading grace gives a dotted skip.
+  assert.match(leadingGrace(ly.replace('\\grace { b8 }', '\\grace { b16 c16 d16 }')), /\\grace \{ s8\. \} \\stemUp/);
+});
+
 test('drumify writes a staff-positioned rest as a plain rest', () => {
   const out = drumify(String.raw`PartPTwoVoiceOne = { c''4 c''2 \rest f'4 | c''1*3/4 \rest }`, { c5: 38, f4: 36 });
   assert.match(out, /acousticsnare4 r2 bassdrum4 \| r1\*3\/4 \}/);

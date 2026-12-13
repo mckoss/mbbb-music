@@ -21,8 +21,11 @@
 //   7. cueNotes      — cue notes (tagged with musicxml.CUE_COLOR before
 //                      conversion) become `\mbbbCue <note>`: small in scores
 //                      and parts, silent in the MIDI (see generate.js).
+//   8. leadingGrace  — when a voice opens with a grace note, every other voice
+//                      gets a silent grace skip before its first note, so the
+//                      clef and time signature don't print twice.
 
-import { matchClose } from './lyparse.js';
+import { matchClose, musicVariables } from './lyparse.js';
 
 /**
  * Rule 7. musicxml2ly writes the cue tag as a notehead-colour override before
@@ -355,4 +358,77 @@ export function lyricsFix(ly) {
     .replace(/\\set\s+ignoreMelismata\s*=\s*##t/g, '\\set includeGraceNotes = ##t \\set ignoreMelismata = ##t')
     .replace(/\\set\s+stanza\s*=\s*"[^"]*"\s*/g, '')
     .replace(/\s+(?:--|__)(?=\s*\\skip)/g, '');
+}
+
+/**
+ * Rule 8. A grace note before the first note of the piece gets its own moment
+ * before the music starts. A parallel context that has nothing at that moment
+ * — another staff, or a part's silent copies of the mark-holding voices
+ * (system-marks.js) — then prints its clef, key and time signature at the
+ * grace and again at the first beat. LilyPond's own advice is a grace in every
+ * context, so each voice without one gets a silent skip as long as the longest
+ * real leading grace, before its first note.
+ *
+ * @param {string} ly
+ * @returns {string}
+ */
+export function leadingGrace(ly) {
+  const blank = (m) => ' '.repeat(m.length);
+  const voices = [];
+  for (const [name, text] of musicVariables(ly)) {
+    if (/^\s*[A-Za-z]+\s*=\s*\\(?:lyric|chord|figure)mode/.test(text)) continue;
+    // Blank out what is not music, keeping every index where it was.
+    let music = text.replace(/"(?:[^"\\]|\\.)*"/g, blank).replace(/%\s*\d+\b/g, blank).replace(/%[^\n]*/g, blank);
+    for (let i = music.indexOf('\\markup'); i >= 0; i = music.indexOf('\\markup', i + 1)) {
+      const open = music.indexOf('{', i);
+      const end = open < 0 ? -1 : matchClose(music, open, '{', '}');
+      if (end > 0) music = music.slice(0, i) + blank(music.slice(i, end + 1)) + music.slice(end + 1);
+    }
+    music = music
+      .replace(/\\(?:key|transposition|relative)\s+[a-g](?:is|es)*[',]*/g, blank)
+      .replace(/\\(?!grace|acciaccatura|appoggiatura)[A-Za-z]+/g, blank)
+      .replace(/#[^\s{}]+/g, blank);
+    const grace = music.match(/\\(?:grace|acciaccatura|appoggiatura)\b/);
+    const note = music.match(/(?<![A-Za-z'",<\\])(?:<(?!<)|[sSrR](?=\d)|[a-g](?:is|es|isis|eses)?[',]*[!?]?(?=[\d\s|\\]))/);
+    if (!note && !grace) continue;
+    if (grace && (!note || grace.index < note.index)) {
+      // The grace's length: the notes of its group (or its one note).
+      const after = music.slice(grace.index + grace[0].length);
+      const open = after.match(/^\s*\{/);
+      const group = open ? after.slice(open[0].length, matchClose(after, open[0].length - 1, '{', '}')) : after.match(/^\s*\S+/)?.[0] ?? '';
+      let len = [0, 1];
+      let last = [1, 4];
+      for (const d of group.matchAll(/(?<![A-Za-z\d])(?:[a-g](?:is|es|isis|eses)?[',]*|[rs]|<[^<>]*>)(\d+)?(\.*)/g)) {
+        if (d[1]) {
+          let n = 1;
+          let den = Number(d[1]);
+          for (let k = 0; k < d[2].length; k++) { n = n * 2 + 1; den *= 2; }
+          last = [n, den];
+        }
+        len = [len[0] * last[1] + last[0] * len[1], len[1] * last[1]];
+      }
+      voices.push({ name, text, at: -1, len });
+    } else {
+      // Where the skip goes: before the first note and any stem or cue command right before it.
+      let at = note.index;
+      const lead = text.slice(0, at).match(/(?:\\(?:stemUp|stemDown|stemNeutral|mbbbCue)\s+)+$/);
+      if (lead) at -= lead[0].length;
+      voices.push({ name, text, at, len: null });
+    }
+  }
+  const graced = voices.filter((v) => v.len);
+  if (!graced.length) return ly;
+  const longest = graced.reduce((a, v) => (v.len[0] * a[1] > a[0] * v.len[1] ? v.len : a), [0, 1]);
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const g = gcd(longest[0], longest[1]) || 1;
+  const [n, d] = [longest[0] / g, longest[1] / g];
+  const pow2 = (x) => x > 0 && (x & (x - 1)) === 0;
+  const skip = n === 1 && pow2(d) ? `s${d}` : n === 3 && pow2(d) && d >= 2 ? `s${d / 2}.` : `s1*${n}/${d}`;
+  let out = ly;
+  for (const v of voices) {
+    if (v.len) continue;
+    const fixed = `${v.text.slice(0, v.at)}\\grace { ${skip} } ${v.text.slice(v.at)}`;
+    out = out.replace(v.text, fixed);
+  }
+  return out;
 }

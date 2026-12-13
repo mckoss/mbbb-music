@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { systemStartNumbers, repairMeasures, transposeFor, prepPart, mergeParts, findTempo, lastBarLength } from '../src/omr/score.js';
+import { systemStartNumbers, repairMeasures, transposeFor, prepPart, mergeParts, findTempo, lastBarLength, tempoFromWords } from '../src/omr/score.js';
 import { selectPdfParts } from '../src/omr/select-parts.js';
 
 // Synthetic OMR output: 4/4, divisions 1. System 1 = bars 1-2 where bar 2 is a
@@ -82,6 +82,27 @@ test('prepPart names the part, adds transposition and a MIDI sound', () => {
   assert.match(p.scorePart, /<score-part id="P3"><part-name>Trumpet 1<\/part-name>/);
   assert.match(p.scorePart, /<midi-program>57<\/midi-program>/);
   assert.match(p.measures[0], /<transpose><diatonic>-1<\/diatonic><chromatic>-2<\/chromatic><\/transpose><\/attributes>/);
+});
+
+test('tempoFromWords turns the words "= 180" into a metronome mark, once', () => {
+  const words = (w) => `<direction placement="above"><direction-type><words font-style="italic">${w}</words></direction-type><voice>1</voice></direction>`;
+  const bar = (w) => `<measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${words('Polka')}${words(w)}<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration></note></measure>`;
+  const a = { measures: [bar('= 180')] };
+  const b = { measures: [bar('q = 180')] };
+  assert.equal(tempoFromWords([a, b]), true);
+  assert.match(a.measures[0], /<metronome><beat-unit>quarter<\/beat-unit><per-minute>180<\/per-minute><\/metronome>/);
+  assert.match(a.measures[0], /<sound tempo="180"\/>/);
+  assert.match(a.measures[0], /Polka/);
+  assert.doesNotMatch(b.measures[0], /= 180|metronome/);
+  assert.match(b.measures[0], /Polka/);
+  // Compound time: a dotted quarter beat.
+  const c = { measures: [bar('= 120').replace('<beats>4</beats><beat-type>4</beat-type>', '<beats>6</beats><beat-type>8</beat-type>')] };
+  assert.equal(tempoFromWords([c]), true);
+  assert.match(c.measures[0], /<beat-unit>quarter<\/beat-unit><beat-unit-dot\/><per-minute>120<\/per-minute>.*<sound tempo="180"\/>/);
+  // Ordinary words, or a real metronome mark already there, are left alone.
+  const d = { measures: [bar('Swing')] };
+  assert.equal(tempoFromWords([d]), false);
+  assert.match(d.measures[0], /Swing/);
 });
 
 test('mergeParts pads short parts and sets a tempo when none was read', () => {

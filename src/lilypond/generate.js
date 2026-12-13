@@ -5,7 +5,7 @@
 // and the \score block around the staves.
 
 import { parseConverted } from './lyparse.js';
-import { keyNone, splitPianoStaves, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
+import { keyNone, splitPianoStaves, layoutBreaks, mergeRests, drumify, drumStaff, flatNames, drumFamily, setInstrumentName, cueNotes, lyricsFix, leadingGrace, CUE_LAYOUT_DEF, CUE_MIDI_DEF } from './fixups.js';
 import { slugify } from '../sync/slugify.js';
 import { isTromboneSource, hornName, hornVoice, READ_AS, pickOctave, pitchMidi, readAsVoice, soundingPitch } from './derive.js';
 import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectKey, detectPartNumbers, instrumentLabel, translatePartName } from '../sync/instruments.js';
@@ -236,7 +236,7 @@ export function extraStaffName(base, nth, extras) {
  */
 export function planSong(converted, parts, opts = {}) {
   // MuseScore escapes "&" twice in names; musicxml2ly leaves "&amp;" in the staff names.
-  const fixed = lyricsFix(cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(splitPianoStaves(converted.replace(/&amp;/g, '&'))))))));
+  const fixed = leadingGrace(lyricsFix(cueNotes(flatNames(mergeRests(layoutBreaks(keyNone(splitPianoStaves(converted.replace(/&amp;/g, '&')))))))));
   const p = parseConverted(fixed);
   if (!p.music) throw new Error('musicxml2ly output has no \\score music');
 

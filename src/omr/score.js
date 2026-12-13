@@ -269,6 +269,40 @@ export function lastBarLength(measures) {
 }
 
 /**
+ * A printed metronome mark OMR read as text. The note before "= 180" is a
+ * music-font glyph, so copyist reads the words "= 180" (or "q = 180"); in the
+ * first part that carries one, within its first bars, the words become a real
+ * metronome mark with a playback tempo, and the same words are dropped from
+ * every other part (each printed its own copy; the mark is score-wide).
+ *
+ * @param {Array<{ measures: string[] }>} parts  Changed in place.
+ * @returns {boolean}  Whether a tempo was set.
+ */
+export function tempoFromWords(parts) {
+  const re = /<direction\b(?![^>]*\/>)[^>]*>(?:(?!<\/direction>)[\s\S])*?<words\b[^>]*>\s*([^<\d=\s]{0,2}\.?)\s*=\s*(\d{2,3})\s*<\/words>(?:(?!<\/direction>)[\s\S])*?<\/direction>/;
+  let found = null;
+  for (const p of parts) {
+    for (const [i, m] of p.measures.slice(0, 4).entries()) {
+      const hit = m.match(re);
+      if (!hit || /<(?:metronome|sound)\b/.test(hit[0])) continue;
+      const bpm = Number(hit[2]);
+      if (!found) {
+        // The beat: a dotted glyph, or a compound time signature, means a dotted quarter.
+        const beats = Number(m.match(/<beats>\s*(\d+)/)?.[1] ?? 4);
+        const beatType = Number(m.match(/<beat-type>\s*(\d+)/)?.[1] ?? 4);
+        const dotted = /\.$/.test(hit[1]) || (beatType === 8 && beats % 3 === 0 && beats > 3);
+        const dir = `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>${dotted ? '<beat-unit-dot/>' : ''}<per-minute>${bpm}</per-minute></metronome></direction-type><sound tempo="${dotted ? bpm * 1.5 : bpm}"/></direction>`;
+        p.measures[i] = m.replace(hit[0], dir);
+        found = bpm;
+      } else if (bpm === found) {
+        p.measures[i] = m.replace(hit[0], '');
+      }
+    }
+  }
+  return found != null;
+}
+
+/**
  * Merge prepared parts into one score-partwise document. Shorter parts are
  * padded with rest bars so every part has the same length; the tempo is set
  * on bar 1 when no part carries one.
@@ -291,7 +325,8 @@ export function mergeParts(parts, meta) {
     }
     return { ...p, measures };
   });
-  const anyTempo = merged.some((p) => findTempo(p.measures) != null);
+  let anyTempo = merged.some((p) => findTempo(p.measures) != null);
+  if (!anyTempo) anyTempo = tempoFromWords(merged);
   if (!anyTempo && meta.tempo && merged[0]?.measures.length) {
     const dir = `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${meta.tempo}</per-minute></metronome></direction-type><sound tempo="${meta.tempo}"/></direction>`;
     const m0 = merged[0].measures[0];
