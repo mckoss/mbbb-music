@@ -55,8 +55,7 @@ docs/assets/     - Public-safe visual assets
 src/sync/        - Phase 1 Drive asset sync core (reusable service)
 src/lilypond/    - LilyPond pipeline: .mscz -> MusicXML -> .ly + fixups -> PDFs, MIDI, MP3
 src/omr/         - PDF-only songs: copyist (Audiveris fallback) per part -> bar repair -> merged draft master
-vendor/copyist/  - Vendored snapshot of fermata-music/copyist (SNAPSHOT.md: version, refresh steps)
-native/copyist-read/ - Our Rust CLI over it: PDF -> MusicXML + one JSON line
+native/copyist-read/ - Our Rust CLI over copyist (our fork, pinned by commit in Cargo.toml): PDF -> MusicXML + one JSON line
 src/server/      - Express-callable handler for hosted refreshes
 bin/sync.js      - Phase 1 sync CLI entry point
 test/            - node:test suites (slug, classify, manifest, sync)
@@ -164,7 +163,7 @@ no MuseScore program) plus `lame` (MIDI → MP3 for the LilyPond pipeline;
 `SOUNDFONT_PATH` points at the sound set, FluidR3 is the fallback), and Audiveris 5.11 (OMR; bundles its own Java, needs
 `libgtk-3-0t64` even headless; `AUDIVERIS_BIN`) with Tesseract English data in
 `/root/.config/AudiverisLtd/audiveris/tessdata`, and `copyist-read` (built from
-`vendor/copyist` + `native/copyist-read` in a Rust builder stage; `COPYIST_BIN`). MuseScore 4.7 needs an X display even for CLI exports,
+`native/copyist-read` in a Rust builder stage, which fetches our copyist fork at the commit its Cargo.toml pins; `COPYIST_BIN`). MuseScore 4.7 needs an X display even for CLI exports,
 so `scripts/mscore-headless.sh` is installed as `/usr/local/bin/mscore`, runs it
 under `xvfb-run`, and `MSCORE_BIN` points the app at it. The app runs from
 `/app`, as it did under Railway's default builder.
@@ -331,17 +330,21 @@ in `state.json` as `reader: 'audiveris'` and reused by later builds). The report
 says which reader each part used. Sung lyrics in a copyist reading are kept
 (`cleanLyrics` in `copyist.js` sorts copyist's doubled text: an instruction it
 also read as lyrics loses the lyrics, a sung line loses its loose word copies)
-and carried through the AI pass; Audiveris lyrics are still stripped. copyist is a vendored snapshot
-(`vendor/copyist/SNAPSHOT.md`) of the `mbbb` branch of our fork,
-github.com/mckoss/copyist: upstream plus one commit per fix of ours. Fix copyist
-bugs in the fork (with a branch per fix to offer upstream), then copy the
-result in (snapshot id `6ba6e58+mbbbN`; bump the suffix in `SNAPSHOT.md`,
-`COPYIST_SNAPSHOT` and `native/copyist-read/src/main.rs` when they change): check upstream for updates now and then, re-run
-the PLAN.md 1c trial, and bump `COPYIST_SNAPSHOT` when adopting one. `score.js` repairs bar
+and carried through the AI pass; Audiveris lyrics are still stripped. copyist comes from the `mbbb` branch of our fork,
+github.com/mckoss/copyist: upstream plus one commit per fix of ours, pinned by
+exact commit in `native/copyist-read/Cargo.toml` (`native/copyist-read/README.md`
+has the steps). Fix copyist bugs in the fork (with a branch per fix to offer
+upstream), push `mbbb`, then move the pin: `rev` in Cargo.toml, the same commit
+in the three `source = "git+…"` lines of Cargo.lock (check with `cargo build
+--release --locked`), and the short commit in `SNAPSHOT`
+(`native/copyist-read/src/main.rs`) and `COPYIST_SNAPSHOT` (`src/omr/copyist.js`,
+so every part is read again). Check upstream for updates now and then and
+re-run the PLAN.md 1c trial before adopting one. `score.js` repairs bar
 counts against the measure numbers printed at each system start (read from the
 PDF text layer), adds the transposition and MIDI sound OMR can't know, turns
 the words OMR read from a printed metronome mark ("= 180": the note is a
-music-font glyph) into a real tempo (`tempoFromWords`, once per song), and
+music-font glyph Audiveris drops; copyist now reads Sibelius's Opus Text one
+itself) into a real tempo (`tempoFromWords`, once per song), and
 merges the parts, and gives the draft swing when the first part with a style
 marking says "Swing"/"Shuffle" (2:1 triplet feel; "Straight 8ths" stays straight;
 `src/omr/swing.js` reads the PDF text layer, else the words OMR read, and never

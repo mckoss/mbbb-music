@@ -273,8 +273,8 @@ exported by MuseScore, bar by bar and note by note (pitch and length).
 
 **Built (v1.86.0): copyist is the first reader.**
 1. Each part PDF is read with copyist's review mode (`src/omr/copyist.js`,
-   via our CLI `native/copyist-read` over the vendored snapshot in
-   `vendor/copyist/`; Dockerfile stage `copyist`, `COPYIST_BIN`).
+   via our CLI `native/copyist-read` over our fork of copyist, pinned by
+   commit in its Cargo.toml; Dockerfile stage `copyist`, `COPYIST_BIN`).
 2. `checkStructure` compares its line starts with the printed measure numbers:
    a constant offset is fine, offset growth is a collapsed multi-bar rest and is
    expanded, and a different line count or a line with too many bars sends the
@@ -287,8 +287,8 @@ exported by MuseScore, bar by bar and note by note (pitch and length).
 
 **Follow-ups:**
 - **Check upstream copyist for updates** every month or two
-  (`vendor/copyist/SNAPSHOT.md` has the refresh steps). It is weeks old with
-  one main author; re-run this trial before adopting a new snapshot, and bump
+  (`native/copyist-read/README.md` has the steps). It is weeks old with
+  one main author; re-run this trial before adopting a new commit, and bump
   `COPYIST_SNAPSHOT` so every part is read again. Upstream asks for PDFs it
   gets wrong, but the band's are copyrighted, so report failures by
   description only.

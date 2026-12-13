@@ -1,5 +1,5 @@
 //! `copyist-read PART.pdf OUT.musicxml`: read an engraved PDF part from its vectors with the
-//! vendored copyist reader (review mode, so it is never refused for its unread bars), write the
+//! copyist reader (our fork, pinned in Cargo.toml) (review mode, so it is never refused for its unread bars), write the
 //! reading's MusicXML to OUT.musicxml, and print one line of JSON to stdout.
 //!
 //! Exit codes:
@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::exit;
 
-/// The vendored upstream commit (vendor/copyist/SNAPSHOT.md), short form.
-const SNAPSHOT: &str = "6ba6e58+mbbb1";
+/// The fork commit Cargo.toml pins (short form); keep in step with `COPYIST_SNAPSHOT` in
+/// `src/omr/copyist.js`.
+const SNAPSHOT: &str = "671bb2d";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
