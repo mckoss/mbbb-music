@@ -15,18 +15,22 @@
 #     needs libgtk-3 even headless) and Tesseract English data, for draft
 #     masters of PDF-only songs (src/omr)
 #   - copyist-read, our CLI around the copyist PDF music reader (Rust), built
-#     from the vendored snapshot in vendor/copyist (see its SNAPSHOT.md) and
-#     native/copyist-read in the Rust stage below; COPYIST_BIN points at it
+#     in the Rust stage below from native/copyist-read, whose Cargo.toml pins
+#     our fork of copyist (github.com/mckoss/copyist) at an exact commit;
+#     COPYIST_BIN points at it
 # Keep the cloud dev environment's setup script in step with this file.
 
 FROM node:24.22.3-bookworm-slim AS node
 
-# copyist-read, built offline-reproducibly from vendored sources and the
-# committed Cargo.lock. Bookworm's glibc (2.36) is older than Ubuntu 24.04's,
-# so the binary runs in the final image.
+# copyist-read, built reproducibly from the committed Cargo.lock: the copyist
+# crates come from our fork's git repository at the commit the lock records.
+# Bookworm's glibc (2.36) is older than Ubuntu 24.04's, so the binary runs in
+# the final image.
 FROM rust:1.97.0-slim-bookworm AS copyist
 WORKDIR /src
-COPY vendor/copyist vendor/copyist
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 COPY native/copyist-read native/copyist-read
 RUN cargo build --release --locked --manifest-path native/copyist-read/Cargo.toml \
       --target-dir /tmp/copyist-target \

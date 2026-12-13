@@ -39,6 +39,5 @@ tmp/
 /e2e/.data/
 
 
-# Rust build output for the copyist PDF reader (native/copyist-read, vendor/copyist).
+# Rust build output for the copyist PDF reader (native/copyist-read).
 /native/copyist-read/target/
-/vendor/copyist/target/

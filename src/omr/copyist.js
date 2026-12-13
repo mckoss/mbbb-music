@@ -5,8 +5,8 @@
 // copyist refuses the PDF (a scan, an unknown music font) or its reading fails
 // the bar-structure check below, and when an admin picks it for a song.
 //
-// The binary is our small CLI (native/copyist-read) over a vendored snapshot of
-// https://github.com/fermata-music/copyist (vendor/copyist/SNAPSHOT.md).
+// The binary is our small CLI (native/copyist-read) over our pinned fork of
+// https://github.com/fermata-music/copyist (native/copyist-read/README.md).
 //
 //   copyist-read PART.pdf OUT.musicxml
 //     → stdout, one JSON line: { ok: true, snapshot, systems, bars, notes,
@@ -26,8 +26,8 @@ const execFileP = promisify(execFile);
 
 export const COPYIST_DEFAULT_BIN = '/usr/local/bin/copyist-read';
 
-/** The vendored copyist revision (vendor/copyist/SNAPSHOT.md); part of the reading's cache key. */
-export const COPYIST_SNAPSHOT = '6ba6e58+mbbb1';
+/** The copyist fork commit native/copyist-read/Cargo.toml pins (short form); part of the reading's cache key. */
+export const COPYIST_SNAPSHOT = '671bb2d';
 
 export function copyistBin(env = process.env) {
   return env.COPYIST_BIN || COPYIST_DEFAULT_BIN;
