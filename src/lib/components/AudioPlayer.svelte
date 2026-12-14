@@ -483,11 +483,13 @@
 
   /* Compact single-row variant for the immersive Practice bar. Transparent —
      the floating bar supplies the pill — with light text/controls for the dark
-     background. Grows to fill the bar so the slider takes the slack. */
+     background. Grows to fill the bar so the slider takes the slack, but never
+     shrinks below its controls: a bar too narrow for it wraps it onto its own
+     line instead (the slider and time once spilled under the control after it). */
   .player.compact {
     display: flex;
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: min(100%, 24rem);
     align-items: center;
     gap: 10px;
     background: transparent;

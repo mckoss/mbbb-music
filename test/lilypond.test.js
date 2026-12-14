@@ -638,3 +638,45 @@ test('barProblems reports the first bar-number drift, wrong-length bars and drop
   assert.match(barProblems("x.ly:101:5: warning: discarding event: `ad-hoc-mark-event'\n", 'Trombone')[0], /1 rehearsal mark dropped/);
   assert.deepEqual(barProblems('Processing `x.ly\'\nSuccess: compilation successfully completed\n', 'Trombone'), []);
 });
+
+test('systemWords turns system text into a tagged mark every part can print', async () => {
+  const { systemWords, SYSTEM_TEXT_TAG } = await import('../src/lilypond/musicxml.js');
+  const xml = `<measure number="14">
+      <direction placement="above" system="only-top">
+        <direction-type><words>accel.</words></direction-type>
+        <direction-type><dashes type="start" number="1"/></direction-type>
+      </direction>
+      <note><rest/><duration>1</duration></note>
+      <direction placement="above" system="only-top">
+        <direction-type><dashes type="stop" number="1"/></direction-type>
+        <offset sound="yes">-12</offset>
+      </direction>
+      <direction placement="above" system="only-top">
+        <direction-type><words font-weight="bold">Swing</words></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><words>Brass - Quintet</words></direction-type>
+      </direction>
+      <direction placement="above" system="only-top">
+        <direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>140</per-minute></metronome></direction-type>
+        <sound tempo="140"/>
+      </direction>
+    </measure>`;
+  const out = systemWords(xml);
+  assert.match(out, new RegExp(`<rehearsal>${SYSTEM_TEXT_TAG}i accel.</rehearsal>`), 'a tempo instruction, italic');
+  assert.match(out, new RegExp(`<rehearsal>${SYSTEM_TEXT_TAG}b Swing</rehearsal>`), 'bold words stay bold');
+  assert.doesNotMatch(out, /dashes/, 'the dashed line goes, start and stop');
+  assert.match(out, /<words>Brass - Quintet<\/words>/, 'staff text is left alone');
+  assert.match(out, /<metronome>/, 'a metronome mark is left alone');
+  assert.equal((out.match(/<direction[ >]/g) ?? []).length, 4, 'the dashes-only direction is dropped');
+  assert.ok(out.indexOf('MBBBSYSi accel.') < out.indexOf('<rest/>'), 'moved to the start of its bar, before the rest it followed');
+  assert.ok(out.indexOf('MBBBSYSb Swing') < out.indexOf('<rest/>'));
+});
+
+test('systemText prints a tagged system mark as tempo text, not a boxed mark', async () => {
+  const { systemText } = await import('../src/lilypond/fixups.js');
+  assert.equal(systemText('r8 \\mark \\markup { \\box { MBBBSYSi accel. } } b\'8'), 'r8 \\tempo \\markup { \\normal-text \\italic { accel. } } b\'8');
+  assert.equal(systemText('\\mark \\markup { \\box { MBBBSYSp a tempo } }'), '\\tempo \\markup { \\normal-text { a tempo } }');
+  assert.equal(systemText('\\mark \\markup { \\box { MBBBSYSb Swing } }'), '\\tempo \\markup { { Swing } }');
+  assert.equal(systemText('\\mark \\markup { \\box { A } }'), '\\mark \\markup { \\box { A } }', 'real rehearsal marks keep their box');
+});
