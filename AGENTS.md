@@ -199,8 +199,20 @@ instrument) that fluidsynth + lame render to `<song>-band.mp3`. musicxml2ly
 drops the MusicXML's MIDI program, so `setMidiSound` (`MIDI_SOUND` in
 `generate.js`) gives every pitched staff its General MIDI instrument and stereo
 position — without it LilyPond plays piano; euphonium sounds as trombone, alto
-horn and mellophone as French horn. The render uses no chorus, a hall reverb,
-`lame -V0`, and peak-normalises to -1 dBFS (`fluidsynthArgs`, `wavPeak`,
+horn and mellophone as French horn. Before it is played, the MIDI goes through
+the deterministic **expression shaping** pass in `src/lilypond/shape.js`
+(`shapeMidi`; LilyPond's MIDI is exact and flat: one velocity per dynamic, no
+controller but pan): dynamics widened around mf, metric accents (downbeat,
+other strong beat, off-beats softer; drums too), a gentle arch over each
+phrase between rests, a CC 11 expression swell on long notes alone on their
+channel, and seeded ±1/64-beat onset nudges (chords move together, drums stay
+exact, a nudged note never overlaps the next of its pitch). Its parameters are
+`SHAPE`; `shapeSettings()` is in the cache key, so changing them re-renders
+every MP3. The *shaped* MIDI is what is stored as `audio.midiSha256` and what
+practice mixes use; the fidelity check compares LilyPond's unshaped MIDI. The
+render uses no chorus, a hall reverb, seventh-order interpolation (`interp 7`
+from the `SYNTH_COMMANDS` file fluidsynth loads with `-f`), `lame -V0`, and
+peak-normalises to -1 dBFS (`fluidsynthArgs`, `writeSynthConfig`, `wavPeak`,
 `lameArgs` in `pipeline.js`). `midi.js`
 compares LilyPond's MIDI with MuseScore's, part by part; a build "passes" when
 every pitched part matches at least 95% (drums compare timing only).

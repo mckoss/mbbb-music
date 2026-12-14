@@ -2,7 +2,7 @@
 //
 //   .mscz ──MuseScore──▶ MusicXML ──musicxml2ly + fixups──▶ LilyPond source
 //   LilyPond ──▶ full score PDF, per-part letter + lyre PDFs, MIDI
-//   MIDI ──fluidsynth + lame──▶ full-band MP3
+//   MIDI ──shape.js──▶ shaped MIDI ──fluidsynth + lame──▶ full-band MP3
 //   MuseScore MIDI vs LilyPond MIDI ──▶ per-part fidelity report
 //
 // MuseScore is only the importer here; every player-facing output is rendered
@@ -31,6 +31,7 @@ import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYR
 import { renderStamp, stampCorners, pageCount } from '../scores/stamp.js';
 import { hashFile, noCache, stepKey } from './build-cache.js';
 import { parseMidi, compareMidi } from './midi.js';
+import { shapeMidi, shapeSettings } from './shape.js';
 
 const execFileP = promisify(execFile);
 
@@ -57,13 +58,30 @@ export async function pickSoundfont(configured) {
 }
 
 /**
- * fluidsynth arguments for the band MP3's WAV: no chorus (it smears brass),
- * a medium hall reverb, and headroom (-g 0.5) so loud tutti passages don't
- * clip before the MP3 is peak-normalised.
+ * fluidsynth shell commands that have no `-o` setting: run from a file passed
+ * with `-f` (`writeSynthConfig`). `interp 7` is seventh-order sinc
+ * interpolation on every channel, the cleanest resampling fluidsynth has
+ * (the default is fourth-order).
  */
-export function fluidsynthArgs(soundfont, midiPath, wavPath) {
+export const SYNTH_COMMANDS = 'interp 7\n';
+
+/** Write the fluidsynth command file into `dir` and return its path. */
+export async function writeSynthConfig(dir) {
+  const path = join(dir, 'fluidsynth.cfg');
+  await writeFile(path, SYNTH_COMMANDS);
+  return path;
+}
+
+/**
+ * fluidsynth arguments for the band MP3's WAV: no chorus (it smears brass),
+ * a medium hall reverb, headroom (-g 0.5) so loud tutti passages don't clip
+ * before the MP3 is peak-normalised, and the command file from
+ * `writeSynthConfig` when given.
+ */
+export function fluidsynthArgs(soundfont, midiPath, wavPath, configPath) {
   return [
     '-ni', '-q', '-g', '0.5', '-r', '44100', '-F', wavPath,
+    ...(configPath ? ['-f', configPath] : []),
     '-C', '0', '-R', '1',
     '-o', 'synth.reverb.room-size=0.55', '-o', 'synth.reverb.damp=0.35',
     '-o', 'synth.reverb.width=0.8', '-o', 'synth.reverb.level=0.35',
@@ -565,15 +583,14 @@ export async function renderMusicXml(opts) {
   // MIDI → fidelity check → MP3.
   let checks = null;
   const audio = await renderAudio({ tools, workDir, outDir, songSlug, midiSource: midiLy(src), lilypondVersion, cache, force: opts.force, reused, warnings, log, mp3: opts.audio !== false });
-  const midiPath = audio.midiPath;
   if (opts.referenceMidi && (await exists(opts.referenceMidi))) {
-    checks = compareMidi(parseMidi(await readFile(opts.referenceMidi)), parseMidi(await readFile(midiPath)));
+    checks = compareMidi(parseMidi(await readFile(opts.referenceMidi)), parseMidi(await readFile(audio.midiPath)));
   }
   if (audio.mp3) outputs.push(audio.mp3);
   // MIDI tracks after the tempo track, one per staff of the full score in
   // order (derived parts are engraved only): what a practice mix picks from.
   const staffNames = src.parts.filter((p) => !p.derivedFrom && !p.partOnly).map((p) => p.name);
-  const tracks = midiTrackCount(await readFile(midiPath)) === staffNames.length + 1 ? staffNames : null;
+  const tracks = midiTrackCount(await readFile(audio.shapedPath)) === staffNames.length + 1 ? staffNames : null;
 
   const passed = Boolean(checks) && checks.filter((c) => !c.drums).every((c) => c.match >= PASS_THRESHOLD);
   outputs.sort((a, b) => a.name.localeCompare(b.name));
@@ -588,52 +605,71 @@ export async function renderMusicXml(opts) {
       versions: { ...(opts.versions ?? {}), lilypond: lilypondVersion },
       reused,
     },
-    midi: { path: midiPath, tracks },
+    midi: { path: audio.shapedPath, tracks },
     xmlPath,
   };
 }
 
 /**
- * Compile the MIDI score and render the band MP3, each skipped when its inputs
- * are unchanged (the MIDI by its source text, the MP3 by the MIDI's bytes, the
- * sound set and the render settings).
+ * Compile the MIDI score, shape it for playback (shape.js) and render the band
+ * MP3, each skipped when its inputs are unchanged (the MIDI by its source text,
+ * the shaped MIDI by the MIDI's bytes and the shaping settings, the MP3 by the
+ * shaped MIDI's bytes, the sound set and the render settings). `midiPath` is
+ * LilyPond's exact MIDI (what the fidelity check compares); `shapedPath` is
+ * the one that is played and stored for practice mixes.
  *
- * @returns {Promise<{ midiPath: string, mp3: PipelineOutput | null }>}
+ * @returns {Promise<{ midiPath: string, shapedPath: string, mp3: PipelineOutput | null }>}
  */
 async function renderAudio({ tools, workDir, outDir, songSlug, midiSource, lilypondVersion, cache, force, reused, warnings, log, mp3: wantMp3 = true }) {
   const lookup = (key) => (force ? Promise.resolve(null) : cache.get(key));
   const midiKey = stepKey('midi', lilypondVersion, midiSource);
   const midiHit = await lookup(midiKey);
   let midiPath;
+  let midiSha;
   if (midiHit) {
     log('Rendering MIDI: unchanged, reused');
     reused.push('MIDI: reused — the MIDI score has not changed.');
     midiPath = midiHit.path;
+    midiSha = midiHit.sha256;
   } else {
     log('Rendering MIDI');
     midiPath = await compile(tools, workDir, 'band', midiSource, 'midi');
-    await cache.put(midiKey, midiPath);
+    midiSha = (await cache.put(midiKey, midiPath)).sha256;
   }
-  if (!wantMp3) return { midiPath, mp3: null };
+  const shapeKey = stepKey('shape', midiSha, shapeSettings());
+  const shapeHit = await lookup(shapeKey);
+  let shapedPath;
+  let shapedSha;
+  if (shapeHit) {
+    reused.push('Shaped MIDI: reused — the MIDI and shaping settings have not changed.');
+    shapedPath = shapeHit.path;
+    shapedSha = shapeHit.sha256;
+  } else {
+    log('Shaping MIDI for playback');
+    shapedPath = join(workDir, 'band-shaped.midi');
+    await writeFile(shapedPath, shapeMidi(await readFile(midiPath)));
+    shapedSha = (await cache.put(shapeKey, shapedPath)).sha256;
+  }
+  if (!wantMp3) return { midiPath, shapedPath, mp3: null };
   const wav = join(workDir, 'band.wav');
   const mp3 = join(outDir, `${songSlug}-band.mp3`);
   try {
     const soundfont = await pickSoundfont(tools.soundfont);
-    const mp3Key = stepKey('mp3', midiHit?.sha256 ?? (await hashFile(midiPath)), await soundfontId(soundfont), renderSettings());
+    const mp3Key = stepKey('mp3', shapedSha, await soundfontId(soundfont), renderSettings());
     const mp3Hit = await lookup(mp3Key);
     if (mp3Hit) {
       log('Rendering MP3: unchanged, reused');
       reused.push('Audio: band MP3 reused — the MIDI, sound set and render settings have not changed.');
-      return { midiPath, mp3: { path: mp3Hit.path, name: `${songSlug}-band.mp3`, kind: 'audio', reused: true } };
+      return { midiPath, shapedPath, mp3: { path: mp3Hit.path, name: `${songSlug}-band.mp3`, kind: 'audio', reused: true } };
     }
     log('Rendering MP3');
-    await run(tools.fluidsynth, fluidsynthArgs(soundfont, midiPath, wav));
+    await run(tools.fluidsynth, fluidsynthArgs(soundfont, shapedPath, wav, await writeSynthConfig(workDir)));
     await run(tools.lame, lameArgs(wavPeak(await readFile(wav)), wav, mp3));
     await cache.put(mp3Key, mp3);
-    return { midiPath, mp3: { path: mp3, name: `${songSlug}-band.mp3`, kind: 'audio' } };
+    return { midiPath, shapedPath, mp3: { path: mp3, name: `${songSlug}-band.mp3`, kind: 'audio' } };
   } catch (err) {
     warnings.push(`Audio failed: ${String(err.stderr || err.message).split('\n')[0]}`);
-    return { midiPath, mp3: null };
+    return { midiPath, shapedPath, mp3: null };
   }
 }
 
@@ -672,8 +708,8 @@ export async function refreshAudioFromLy(opts) {
   if (!hasTempo && !opts.tempo) warnings.push('No tempo found; LilyPond plays at its default speed.');
   log(`Planned ${tracks.length} staves from the stored LilyPond master${opts.swing ? ` (swing ${opts.swing.first}:${opts.swing.second})` : ''}`);
   const audio = await renderAudio({ tools, workDir: opts.workDir, outDir, songSlug: opts.songSlug, midiSource: source, lilypondVersion, cache: opts.cache ?? noCache, force: opts.force, reused, warnings, log });
-  const ok = midiTrackCount(await readFile(audio.midiPath)) === tracks.length + 1;
-  return { mp3: audio.mp3, midi: { path: audio.midiPath, tracks: ok ? tracks : null }, warnings, reused, lilypondVersion };
+  const ok = midiTrackCount(await readFile(audio.shapedPath)) === tracks.length + 1;
+  return { mp3: audio.mp3, midi: { path: audio.shapedPath, tracks: ok ? tracks : null }, warnings, reused, lilypondVersion };
 }
 
 /** Number of MTrk chunks in a Standard MIDI File. */
@@ -685,7 +721,7 @@ export function midiTrackCount(buf) {
 
 /** The render settings, as text: part of every audio cache key. */
 export function renderSettings() {
-  return [...fluidsynthArgs('SF', 'MIDI', 'WAV'), '|', ...lameArgs(1, 'WAV', 'MP3')].join(' ');
+  return [...fluidsynthArgs('SF', 'MIDI', 'WAV', 'CFG'), '|', SYNTH_COMMANDS.trim(), '|', ...lameArgs(1, 'WAV', 'MP3')].join(' ');
 }
 
 /** A sound set's identity for cache keys (path + size: the packages never edit in place). */
