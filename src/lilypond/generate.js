@@ -11,7 +11,7 @@ import { isTromboneSource, hornName, hornVoice, READ_AS, pickOctave, pitchMidi, 
 import { DEFAULT_KEY_BY_SLUG, detectInstrument, detectKey, detectPartNumbers, instrumentLabel, translatePartName } from '../sync/instruments.js';
 import { FORMATS } from '../scores/formats.js';
 import { sectionDefs } from './sections.js';
-import { marksFor } from './system-marks.js';
+import { marksFor, MARKS_ONLY_DEF } from './system-marks.js';
 
 export const LILYPOND_VERSION = '2.24.3';
 
@@ -435,7 +435,7 @@ export function partLy(src, part, title, format, staffSize = LY_FORMATS[format].
   const fmt = LY_FORMATS[format];
   // The band's tempo and rehearsal marks, from whichever staff MuseScore wrote them on.
   const marks = src.vars ? marksFor(src.vars, part.staff) : { defs: [], voices: [] };
-  const music = [musicFor(src, part.staff), ...marks.defs].join('\n\n');
+  const music = [musicFor(src, part.staff), ...(marks.defs.length ? [MARKS_ONLY_DEF] : []), ...marks.defs].join('\n\n');
   const staff = marks.voices.length ? `<<\n    ${part.staff}\n    ${marks.voices.join('\n    ')}\n  >>` : part.staff;
   return [
     preamble(staffSize, music, format === 'lyre' ? 'lyre' : 'letter'),

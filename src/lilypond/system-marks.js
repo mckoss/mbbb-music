@@ -9,8 +9,59 @@
 // prints over the part. Marks the part already has (its own music, or a copy
 // of the voice in a derived part) are left out of the copies, and a mark two
 // voices both carry is kept once.
+//
+// The copy is reduced to its marks before it plays (`\mbbbMarksOnly`,
+// MARKS_ONLY_DEF): everything between two marks becomes one skip of the same
+// length. The notes of the copy would otherwise put a moment in every bar, and
+// LilyPond only compresses a multi-bar rest (R1*8 → one bar with an 8 over it)
+// while nothing else happens during it, so an eight-bar rest in a part printed
+// as eight bars of whole rests whenever another instrument played. A mark
+// inside the rest still splits it, so the mark prints over the right bar.
 
 import { matchClose } from './lyparse.js';
+
+/**
+ * `\mbbbMarksOnly music`: the music's tempo and rehearsal marks, with one
+ * skip of the right length between each pair (repeats, their alternatives and
+ * grace notes keep their shape, so bar positions and the leading-grace
+ * synchronisation stay right). Defined in every part that has mark copies.
+ */
+export const MARKS_ONLY_DEF = String.raw`mbbbMarksOnly = #(define-music-function (music) (ly:music?)
+  (let ((mark-names '(MarkEvent RehearsalMarkEvent AdHocMarkEvent TempoChangeEvent TextMarkEvent SectionLabelEvent CodaMarkEvent SegnoMarkEvent FineEvent))
+        (repeat-names '(VoltaRepeatedMusic UnfoldedRepeatedMusic PercentRepeatedMusic TremoloRepeatedMusic)))
+    (define (name-of m) (ly:music-property m 'name))
+    (define (children m)
+      (let ((e (ly:music-property m 'element)) (es (ly:music-property m 'elements '())))
+        (if (ly:music? e) (cons e es) es)))
+    (define (keep? m)
+      (or (memq (name-of m) mark-names) (memq (name-of m) repeat-names)
+          (eq? (name-of m) 'GraceMusic) (any keep? (children m))))
+    (define (skip-of len)
+      (and (ly:moment<? ZERO-MOMENT len) (make-music 'SkipEvent 'duration (make-duration-of-length len))))
+    (define (coalesce lst)
+      (let loop ((rest lst) (acc '()) (run #f))
+        (cond ((null? rest) (reverse (if run (cons run acc) acc)))
+              ((not (car rest)) (loop (cdr rest) acc run))
+              ((eq? (name-of (car rest)) 'SkipEvent)
+               (loop (cdr rest) acc
+                     (if run (skip-of (ly:moment-add (ly:music-length run) (ly:music-length (car rest)))) (car rest))))
+              (else (loop (cdr rest) (cons (car rest) (if run (cons run acc) acc)) #f)))))
+    (define (empty) (make-music 'SequentialMusic 'elements '()))
+    (define (strip-inside! m)
+      (let ((e (ly:music-property m 'element)) (es (ly:music-property m 'elements '())))
+        (if (ly:music? e) (ly:music-set-property! m 'element (or (strip e) (empty))))
+        (if (pair? es)
+            (ly:music-set-property! m 'elements
+              (if (memq (name-of m) repeat-names) (map strip-inside! es) (coalesce (map strip es)))))
+        m))
+    (define (strip m)
+      (cond ((memq (name-of m) mark-names) m)
+            ((not (keep? m)) (skip-of (ly:music-length m)))
+            ((eq? (name-of m) 'GraceMusic)
+             (let ((s (skip-of (ly:music-length (ly:music-property m 'element)))))
+               (and s (make-music 'GraceMusic 'element s))))
+            (else (strip-inside! m))))
+    (or (strip music) (empty))))`;
 
 /** Where a `\markup { … }`, `"string"` or plain token argument starting at `i` ends. */
 function argEnd(text, i) {
@@ -73,7 +124,8 @@ function usedVars(vars, staff) {
  * @param {Map<string, string>} vars  Every variable's assignment ("Name = …"), by name.
  * @param {string} staff  The part's staff.
  * @returns {{ defs: string[], voices: string[] }}  `defs`: the copies' assignments;
- *   `voices`: one `\new Devnull \Name` per copy, to set beside the staff.
+ *   `voices`: one `\new Devnull \mbbbMarksOnly \Name` per copy, to set beside
+ *   the staff (with MARKS_ONLY_DEF defined).
  */
 export function marksFor(vars, staff) {
   const used = usedVars(vars, staff);
@@ -95,7 +147,7 @@ export function marksFor(vars, staff) {
       .replace(/\\mbbbSong\s+"(?:[^"\\]|\\.)*"/g, '\\mbbbSongQuiet');
     const copy = `Marks${name}`;
     defs.push(text.replace(new RegExp(`^(\\s*)${name}(\\s*=)`), `$1${copy}$2`));
-    voices.push(`\\new Devnull \\${copy}`);
+    voices.push(`\\new Devnull \\mbbbMarksOnly \\${copy}`);
   }
   return { defs, voices };
 }

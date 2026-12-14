@@ -16,7 +16,7 @@ test('findMarks finds tempo and rehearsal marks with their bars', () => {
 
 test('marksFor gives a part the marks written on other staves, once each', () => {
   const { defs, voices } = marksFor(vars, '\\new Staff << \\context Voice = "a" { \\PartPTwoVoiceOne } >>');
-  assert.deepEqual(voices, ['\\new Devnull \\MarksPartPOneVoiceOne']);
+  assert.deepEqual(voices, ['\\new Devnull \\mbbbMarksOnly \\MarksPartPOneVoiceOne']);
   assert.match(defs[0], /^MarksPartPOneVoiceOne = \{/);
   assert.match(defs[0], /\\tempo "Andante" 4=72/);
   assert.match(defs[0], /\\mbbbSongQuiet/);
