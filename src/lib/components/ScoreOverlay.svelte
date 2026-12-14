@@ -918,8 +918,9 @@
   .immersive-bar {
     margin: 12px 12px 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 8px 10px;
     padding: 8px 12px;
     border-radius: 10px;
     background: rgba(32, 33, 36, 0.92);
