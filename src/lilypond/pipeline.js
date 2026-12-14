@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { resolveMscore, runMscore } from '../scores/musescore.js';
-import { readParts, readTitle, readSwing, markCues, fixRests } from './musicxml.js';
+import { readParts, readTitle, readSwing, markCues, fixRests, systemWords } from './musicxml.js';
 import { songSections, markSections } from './sections.js';
 import { planSong, fullScoreLy, partLy, midiLy, midiFromScoreLy, LY_FORMATS, LYRE_TRIM } from './generate.js';
 import { renderStamp, stampCorners, pageCount } from '../scores/stamp.js';
@@ -445,7 +445,7 @@ export async function renderMusicXml(opts) {
   // song's start marked after conversion (sections.js).
   const songs = songSections(xml);
   if (songs.sections.length) log(`${songs.sections.length} songs in this score: ${songs.sections.map((s) => s.title ?? 'untitled').join(', ')}`);
-  await writeFile(markedPath, markCues(fixRests(songs.xml)));
+  await writeFile(markedPath, markCues(fixRests(systemWords(songs.xml))));
   const convertedPath = join(workDir, 'converted.ly');
   await run(tools.musicxml2ly, ['--absolute', '--midi', '-o', convertedPath, markedPath]);
   const src = { ...planSong(markSections(await readFile(convertedPath, 'utf8'), songs.sections, songs.short, songs.bars), parts, { altoHorn: Boolean(opts.altoHorn) && opts.parts !== false && !opts.readingsOnly, readAs: opts.readAs ?? [] }), swing: readSwing(xml) };

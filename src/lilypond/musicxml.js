@@ -182,6 +182,53 @@ export const CUE_COLOR = '#0C0C0C';
 // one, else before the first element that must follow it.
 const AFTER_NOTEHEAD = /<(?:notehead-text|staff|beam|notations|lyric|play|listen)\b/;
 
+/** Marker a system text carries through musicxml2ly, read back by fixups.systemText. */
+export const SYSTEM_TEXT_TAG = 'MBBBSYS';
+
+/** Tempo instructions, printed italic as MuseScore's tempo text is (the export loses the style). */
+const TEMPO_WORDS = /^(?:accel|rit|rall|riten|string|allarg|a tempo|tempo (?:primo|i\b)|meno mosso|pi[uù] mosso|poco|molto|rubato|l'istesso)/i;
+
+/**
+ * Turn the score's system text ("accel.", "rit.", "a tempo", "Swing") into
+ * marks every part receives. MuseScore writes a system text on the top staff
+ * only, as a direction with `system="only-top"`, and musicxml2ly makes it a
+ * text script on that staff's next note, so no other part printed it. Written
+ * as a rehearsal mark tagged SYSTEM_TEXT_TAG, it converts to a standalone
+ * `\mark`, and `systemText` (fixups.js) prints it as tempo text — italic for
+ * a tempo instruction or italic words, plain otherwise — which system-marks.js
+ * then copies into every part. The mark is moved to the start of its bar: a
+ * mark inside a bar stops LilyPond compressing a multi-bar rest around it in
+ * every other part (eight whole rests instead of one bar with an 8), and the
+ * bar is where a player reads an "accel." anyway. The dashed line MuseScore
+ * exports with it (musicxml2ly draws it as a trill) is dropped.
+ *
+ * @param {string} xml  A MusicXML score-partwise document.
+ * @returns {string}
+ */
+export function systemWords(xml) {
+  return xml.replace(/<measure\b[^>]*>[\s\S]*?<\/measure>/g, (measure) => {
+    const marks = [];
+    let out = measure.replace(/<direction\b[^>]*\bsystem="only-top"[^>]*>[\s\S]*?<\/direction>\s*/g, (dir) => {
+      const kept = dir.replace(/<direction-type>\s*<dashes\b[^>]*(?:\/>|>[\s\S]*?<\/dashes>)\s*<\/direction-type>\s*/g, '');
+      const types = [...kept.matchAll(/<direction-type>([\s\S]*?)<\/direction-type>/g)];
+      if (!types.length) return '';
+      if (!types.every((t) => /^\s*<words\b[^>]*>[\s\S]*?<\/words>\s*$/.test(t[1]))) return kept;
+      const words = types.map((t) => /** @type {RegExpMatchArray} */ (t[1].match(/<words\b([^>]*)>([\s\S]*?)<\/words>/)));
+      const text = words.map((w) => w[2].replace(/\s+/g, ' ').trim()).join(' ');
+      if (!text) return '';
+      const italic = words.some((w) => /font-style="italic"/.test(w[1])) || TEMPO_WORDS.test(text);
+      const bold = words.some((w) => /font-weight="bold"/.test(w[1]));
+      const style = italic ? 'i' : bold ? 'b' : 'p';
+      marks.push(`<direction placement="above"><direction-type><rehearsal>${SYSTEM_TEXT_TAG}${style} ${text}</rehearsal></direction-type></direction>\n`);
+      return '';
+    });
+    if (!marks.length) return out;
+    // At the bar's start: after its opening tag and any <print>/<attributes>.
+    const head = /** @type {RegExpMatchArray} */ (out.match(/^<measure\b[^>]*>\s*(?:<(?:print|attributes)\b[\s\S]*?<\/(?:print|attributes)>\s*|<(?:print|attributes)\b[^>]*\/>\s*)*/));
+    return out.slice(0, head[0].length) + marks.join('') + out.slice(head[0].length);
+  });
+}
+
 /**
  * Tag every cue note (`<cue/>`) with CUE_COLOR on its notehead. musicxml2ly
  * drops notehead colour on chord notes, so a cue chord is reduced to its first

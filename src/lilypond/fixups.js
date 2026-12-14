@@ -21,6 +21,10 @@
 //   7. cueNotes      — cue notes (tagged with musicxml.CUE_COLOR before
 //                      conversion) become `\mbbbCue <note>`: small in scores
 //                      and parts, silent in the MIDI (see generate.js).
+//   9. systemText    — the score's system text ("accel.", tagged by
+//                      musicxml.systemWords and converted as a boxed mark)
+//                      becomes `\tempo \markup …`: tempo text, so every part
+//                      prints it (system-marks.js) and no box is drawn.
 //   8. leadingGrace  — when a voice opens with a grace note, every other voice
 //                      gets a silent grace skip before its first note, so the
 //                      clef and time signature don't print twice.
@@ -104,6 +108,19 @@ export function layoutBreaks(ly) {
  * checks, `% n` bar-number comments and whitespace may sit between them, so a
  * rehearsal mark, tempo, time or key change, or barline keeps them apart.
  */
+/**
+ * System text that `musicxml.systemWords` tagged: musicxml2ly converted it to
+ * `\mark \markup { \box { MBBBSYSi accel. } }`; print it as tempo text
+ * instead ("i": italic, "b": bold, "p": plain), with no box.
+ *
+ * @param {string} ly
+ * @returns {string}
+ */
+export function systemText(ly) {
+  const styles = { i: '\\normal-text \\italic', b: '', p: '\\normal-text' };
+  return ly.replace(/\\mark\s+\\markup\s*\{\s*\\box\s*\{\s*MBBBSYS([ibp])\s+([\s\S]*?)\s*\}\s*\}/g, (_, style, text) => `\\tempo \\markup { ${styles[style]} { ${text} } }`.replace(/\{\s+\{/, '{ {'));
+}
+
 export function mergeRests(ly) {
   // Between two rests: any mix of whitespace, bar checks and % comments.
   const re = /R(\d+\.*)(?:\*(\d+))?(?![\d.\/])((?:\s|\||%[^\n]*)*)R\1(?:\*(\d+))?(?![\d.*\/])/;
