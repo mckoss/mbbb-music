@@ -1,4 +1,4 @@
-// Practice mixes of a song's band MIDI (from a LilyPond build): one part
+// Practice mixes of a song's shaped band MIDI (from a LilyPond build): one part
 // boosted over the band, or the band without that part (to play along with).
 // LilyPond's MIDI has a tempo track, then one track per staff of the full
 // score in order, so a mix is made by keeping or dropping whole tracks. Each
@@ -10,7 +10,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { fluidsynthArgs, pickSoundfont, toolPaths } from './pipeline.js';
+import { SYNTH_COMMANDS, fluidsynthArgs, pickSoundfont, toolPaths, writeSynthConfig } from './pipeline.js';
 
 const execFileP = promisify(execFile);
 
@@ -142,11 +142,12 @@ export async function renderPracticeMix({ midi, track, mode, workDir, env }) {
   const tools = toolPaths(env);
   const soundfont = await pickSoundfont(tools.soundfont);
   await mkdir(workDir, { recursive: true });
+  const config = await writeSynthConfig(workDir);
   const render = async (name, buf) => {
     const mid = join(workDir, `${name}.mid`);
     const wav = join(workDir, `${name}.wav`);
     await writeFile(mid, buf);
-    await execFileP(tools.fluidsynth, fluidsynthArgs(soundfont, mid, wav), { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 });
+    await execFileP(tools.fluidsynth, fluidsynthArgs(soundfont, mid, wav, config), { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 });
     return readFile(wav);
   };
   const inputs = [{ wav: await render('band', midiSubset(midi, (i) => i !== track)), gain: mode === 'boost' ? dbToGain(BOOST_BAND_DB) : 1 }];
@@ -160,5 +161,5 @@ export async function renderPracticeMix({ midi, track, mode, workDir, env }) {
 
 /** The settings a mix depends on, for its cache key. */
 export function mixSettings() {
-  return `band ${BOOST_BAND_DB} dB · lame -V ${MIX_VBR} · ${fluidsynthArgs('SF', 'MIDI', 'WAV').join(' ')}`;
+  return `band ${BOOST_BAND_DB} dB · lame -V ${MIX_VBR} · ${fluidsynthArgs('SF', 'MIDI', 'WAV', 'CFG').join(' ')} · ${SYNTH_COMMANDS.trim()}`;
 }

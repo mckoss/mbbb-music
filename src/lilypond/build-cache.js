@@ -28,6 +28,8 @@ export const RECIPES = {
   engrave: 1,
   /** LilyPond MIDI compile. */
   midi: 1,
+  /** Expression shaping of the band MIDI (shape.js; its settings are in the key too). */
+  shape: 1,
   /** Practice mixes (boosted / minus a part). */
   mix: 1,
 };

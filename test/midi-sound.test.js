@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { setMidiSound, MIDI_SOUND } from '../src/lilypond/generate.js';
-import { wavPeak, lameArgs, fluidsynthArgs, pickSoundfont } from '../src/lilypond/pipeline.js';
+import { wavPeak, lameArgs, fluidsynthArgs, pickSoundfont, SYNTH_COMMANDS } from '../src/lilypond/pipeline.js';
 
 const STAFF = String.raw`\new Staff
         <<
@@ -75,6 +75,10 @@ test('fluidsynth renders without chorus, with reverb, soundfont then MIDI last',
   assert.deepEqual(a.slice(-2), ['sf.sf3', 'band.midi']);
   assert.equal(a[a.indexOf('-C') + 1], '0');
   assert.equal(a[a.indexOf('-F') + 1], 'band.wav');
+  assert.ok(!a.includes('-f'), 'no command file unless one is given');
+  const b = fluidsynthArgs('sf.sf3', 'band.midi', 'band.wav', 'synth.cfg');
+  assert.equal(b[b.indexOf('-f') + 1], 'synth.cfg');
+  assert.match(SYNTH_COMMANDS, /^interp 7\n$/);
 });
 
 test('pickSoundfont uses the configured sound set when it exists, else falls back', async () => {
