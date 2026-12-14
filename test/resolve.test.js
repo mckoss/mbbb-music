@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { partOptionLabel, partShortLabel } from '../src/lib/format.js';
+import { partOptionLabel, partShortLabel, audioLabel } from '../src/lib/format.js';
 import { activePdf, activePdfs, activeScoreForRun } from '../src/lib/resolve.js';
 
 function part(over) {
@@ -165,4 +165,13 @@ test('older versions (masked original PDFs) are offered in pickers but not packe
   const docs = viewableDocs(tune, 'trumpet', 'letter');
   assert.deepEqual(docs.map((d) => d.sha), ['g1', 'm1', 'm2']);
   assert.match(docs[2].label, /^Full score — original PDF/);
+});
+
+test('audioLabel says what a recording is and where it came from', () => {
+  assert.equal(audioLabel('Bad_Guy-band.mp3', false, true), 'Full band — LilyPond synth from MuseScore master');
+  assert.equal(audioLabel('Bad_Guy-band.mp3', false, true, true), 'Full band — LilyPond synth from band PDFs (draft)');
+  assert.equal(audioLabel('Bad_Guy-band.mp3', true), 'Full band — MuseScore synth');
+  assert.equal(audioLabel('Copy of Bad_Guy_Sound_Machine-Alto_Sax.mp3'), 'Alto Sax — MP3 from Google Drive');
+  assert.equal(audioLabel('Bad Guy.mp3'), 'Full band — MP3 from Google Drive');
+  assert.equal(audioLabel(null), 'Full band — MP3 from Google Drive');
 });

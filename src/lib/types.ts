@@ -48,7 +48,7 @@ export interface CatalogAsset {
   assetType?: string;
   instrumentSlug?: string; // set on audio: the isolated-part instrument, if any
   generated?: boolean; // app-generated (MuseScore output) — masks manual copies
-  museScore?: boolean; // set on audio: the app-generated full-band "MuseScore Audio" mix
+  museScore?: boolean; // set on audio: the app-generated full-band "MuseScore synth" mix
   lilypond?: boolean; // set on audio: that full-band mix was rendered by the LilyPond pipeline
   omrDraft?: boolean; // set on audio: a draft band mix rendered from a PDF-only song's parts (OMR)
   modifiedTime?: string | null; // Drive last-modified ISO time

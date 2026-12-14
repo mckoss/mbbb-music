@@ -168,24 +168,36 @@ export function stripCopyOf(name: string): string {
 }
 
 /**
- * A human label for an audio recording, derived from its filename, so multiple
- * recordings (full band, drums only, an isolated instrument, …) are
- * distinguishable. Drops the extension and any "Copy of" prefix, then keeps just
- * the instrument — the segment after the last "-" (so the song/arrangement
- * prefix falls away): "Copy of Bad_Guy_Sound_Machine-Alto_Sax.mp3" → "Alto Sax".
- * A file with no instrument segment is the "Full recording".
+ * A human label for a recording that says what it is and where it came from,
+ * so a player can tell the app's own renders from the band's uploads:
  *
- * The app-generated full-band mix is labeled "MuseScore Audio" regardless of its
- * filename (set `museScore` on the asset — see catalog.js `isMuseScoreAudio`).
+ * - "Full band — LilyPond synth from MuseScore master" (a LilyPond build)
+ * - "Full band — LilyPond synth from band PDFs (draft)" (an OMR draft)
+ * - "Full band — MuseScore synth" (the MuseScore-built mix, `museScore`)
+ * - "Full band — MP3 from Google Drive" (an uploaded MP3 with no instrument
+ *   in its name) or "Alto Sax — MP3 from Google Drive" (one named for an
+ *   instrument: the segment after the last "-", so the song prefix falls
+ *   away: "Copy of Bad_Guy_Sound_Machine-Alto_Sax.mp3" → "Alto Sax")
+ *
+ * The synth labels name the renderer and its source; an upload is called
+ * what it is, an MP3 somebody put in Drive, since the app can't know how it
+ * was made.
  */
 export function audioLabel(originalName: string | null, museScore = false, lilypond = false, omrDraft = false): string {
-  if (omrDraft) return 'Band Audio (draft from PDFs)';
-  if (lilypond) return 'Band Audio';
-  if (museScore) return 'MuseScore Audio';
-  if (!originalName) return 'Full recording';
+  if (omrDraft) return `${FULL_BAND} — LilyPond synth from band PDFs (draft)`;
+  if (lilypond) return `${FULL_BAND} — LilyPond synth from MuseScore master`;
+  if (museScore) return `${FULL_BAND} — MuseScore synth`;
+  return `${uploadedAudioSubject(originalName)} — MP3 from Google Drive`;
+}
+
+const FULL_BAND = 'Full band';
+
+/** The instrument an uploaded recording is named for, else "Full band". */
+export function uploadedAudioSubject(originalName: string | null): string {
+  if (!originalName) return FULL_BAND;
   let s = stripCopyOf(originalName.replace(/\.[^.]+$/, '').trim()); // drop extension + "Copy of"
   const dash = s.lastIndexOf('-');
   s = dash >= 0 ? s.slice(dash + 1) : ''; // instrument is after the last dash
   s = s.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
-  return s || 'Full recording';
+  return s || FULL_BAND;
 }
