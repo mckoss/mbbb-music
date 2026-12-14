@@ -260,8 +260,8 @@ test('matchTrack finds a part’s track by instrument and number', () => {
   assert.equal(matchTrack(tracks, { instrumentSlug: 'alto-horn', partNumber: 1 })?.track, 3, 'alto horn hears the trombone line it was made from');
   assert.equal(matchTrack(tracks, { instrumentSlug: 'drums', partNumber: null })?.track, 4);
   assert.equal(matchTrack(tracks, { instrumentSlug: 'flute', partNumber: null }), null);
-  assert.equal(mixLabel('Trumpet in B♭ 2', 'boost'), 'Trumpet in B♭ 2 boosted');
-  assert.equal(mixLabel('Trumpet in B♭ 2', 'minus'), 'Band minus Trumpet in B♭ 2');
+  assert.equal(mixLabel('Trumpet in B♭ 2', 'boost'), 'Trumpet in B♭ 2 boosted — LilyPond synth');
+  assert.equal(mixLabel('Trumpet in B♭ 2', 'minus'), 'Band minus Trumpet in B♭ 2 — LilyPond synth');
 });
 
 test('progress reads a part whose notes were reused', () => {

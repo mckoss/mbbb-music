@@ -398,7 +398,7 @@ function isIsolatedAudio(a) {
 /**
  * True for an app-generated full-band MuseScore mix: a `<song>-band.mp3` rendered
  * by `build-scores --audio` into a generated source's `.parts` folder. These are
- * surfaced as the song's primary "MuseScore Audio" recording — sorted first and
+ * surfaced as the song's primary "Full band — MuseScore synth" recording — sorted first and
  * auto-selected in the players — but, unlike generated scores/parts, they never
  * mask the manually-uploaded audio (audio is absent from MASKED_WHEN_GENERATED).
  */
@@ -781,7 +781,7 @@ export function namedLooseSongFolders(manifest, loose) {
 // Asset buckets that a song's app-generated scores mask: once a generated
 // score/part exists for a song, the manual copies in these buckets are dropped
 // from the catalog. Scores and parts only. Audio is deliberately NOT masked: the
-// generated full-band mix is surfaced as the primary "MuseScore Audio" recording
+// generated full-band mix is surfaced as the primary "Full band — MuseScore synth" recording
 // (see isMuseScoreAudio / dedupeAudio) but coexists with manual practice tracks.
 const MASKED_WHEN_GENERATED = ['parts', 'scores'];
 
@@ -950,7 +950,7 @@ export function buildCatalog(manifest, sourceLabels = [], looseSourceLabels = []
       // `_mtime` (transient) lets version copies of one recording dedupe to newest.
       const audio = { ...asset, instrumentSlug: e.instrumentSlug || undefined, _mtime: e.modifiedTime || '' };
       // Tag the app-generated full-band mix so it sorts first / auto-selects and
-      // the UI can label it "MuseScore Audio" (additive — manual audio is kept).
+      // the UI can label it "Full band — MuseScore synth" (additive — manual audio is kept).
       // A draft band mix rendered from a PDF-only song's parts (OMR + LilyPond).
       if (e.sourceFolderLabel === 'lilypond-omr' && /-band\.mp3$/i.test(e.originalName || '')) audio.omrDraft = true;
       if (isMuseScoreAudio(audio)) {

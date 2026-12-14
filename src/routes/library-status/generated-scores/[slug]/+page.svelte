@@ -521,7 +521,7 @@
         {/each}
         {#if audio}
           <li>
-            <span>Band audio</span>
+            <span>Full band — LilyPond synth</span>
             <audio controls preload="none" src={`/blob/${audio.sha256}`}></audio>
           </li>
         {/if}

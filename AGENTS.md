@@ -213,7 +213,11 @@ and join the catalog as the generated source `lilypond`, which supersedes the
 song's MuseScore-built parts and scores and masks replaced manual parts.
 Removing a build brings those back. Recordings are never masked: players can
 always pick the band's own MP3s, the MuseScore-built mix and the LilyPond mix
-(which leads the list). Builds also engrave **derived parts**
+(which leads the list). Every recording's label says what it is and where it
+came from (`audioLabel` in `src/lib/format.ts`): "Full band — LilyPond synth
+from MuseScore master", "… from band PDFs (draft)", "Full band — MuseScore
+synth", "Alto Sax — MP3 from Google Drive"; practice mixes end "— LilyPond
+synth" (`mixLabel`). Keep new recording kinds to that "what — how" form. Builds also engrave **derived parts**
 (`src/lilypond/derive.js`): an E♭ alto horn part from each trombone when the
 song has no horn part of its own (a real `alto-horn` part). **"Read as"
 transpositions** are made on demand, not at build time: any signed-in member

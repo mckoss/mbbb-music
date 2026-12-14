@@ -32,8 +32,12 @@ export function matchTrack(tracks: MixTrack[], part: { instrumentSlug: string | 
   return null;
 }
 
-/** "Trumpet 2 boosted" / "Band minus Trumpet 2". */
+/**
+ * "Trumpet 2 boosted — LilyPond synth" / "Band minus Trumpet 2 — LilyPond
+ * synth": a mix is always made from the song's LilyPond band MIDI, and the
+ * label says so, like every other recording's (`audioLabel`).
+ */
 export function mixLabel(name: string, mode: MixMode): string {
   const n = name.replace(/\s+/g, ' ').trim();
-  return mode === 'boost' ? `${n} boosted` : `Band minus ${n}`;
+  return `${mode === 'boost' ? `${n} boosted` : `Band minus ${n}`} — LilyPond synth`;
 }
